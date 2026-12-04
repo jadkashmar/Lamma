@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head}"></head>
+<body>
+<aside th:replace="~{layout :: menu('requests')}"></aside>
+<main>
+    <h1>Payment requests</h1>
+    <p th:replace="~{layout :: error}"></p>
+
+    <div class="row">
+        <form method="post" action="/requests" class="card">
+            <h3>Request money</h3>
+            <input name="phone" placeholder="From (phone). Empty = QR code">
+            <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
+            <input name="description" placeholder="What is it for?">
+            <button><svg th:replace="~{layout :: icon-cash}"></svg>Send request</button>
+        </form>
+
+        <form method="post" action="/requests/pay-code" class="card">
+            <h3>Pay a QR code</h3>
+            <input name="code" placeholder="QR code" required>
+            <button class="secondary"><svg th:replace="~{layout :: icon-send}"></svg>Pay</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2>Sent to me</h2>
+        <div class="table-scroll">
+        <table>
+            <tr><th>From</th><th>Description</th><th>Amount</th><th>Status</th><th></th></tr>
+            <tr th:each="r : ${incoming}">
+                <td th:text="${r.requester}"></td>
+                <td th:text="${r.description}"></td>
+                <td th:text="${'$' + r.amount}"></td>
+                <td><span class="badge" th:classappend="${r.status}" th:text="${r.status}"></span></td>
+                <td>
+                    <th:block th:if="${r.status == 'pending'}">
+                        <form method="post" th:action="@{/requests/{id}/pay(id=${r.request_id})}"><button class="small">Pay</button></form>
+                        <form method="post" th:action="@{/requests/{id}/decline(id=${r.request_id})}"><button class="small secondary">Decline</button></form>
+                    </th:block>
+                </td>
+            </tr>
+            <tr th:if="${incoming.isEmpty()}"><td colspan="5" class="empty">Nobody has asked you for money</td></tr>
+        </table>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Sent by me</h2>
+        <div class="table-scroll">
+        <table>
+            <tr><th>To</th><th>Description</th><th>Amount</th><th>Status</th><th>QR code</th></tr>
+            <tr th:each="r : ${outgoing}">
+                <td th:text="${r.payer != null ? r.payer : 'Anyone with the code'}"></td>
+                <td th:text="${r.description}"></td>
+                <td th:text="${'$' + r.amount}"></td>
+                <td><span class="badge" th:classappend="${r.status}" th:text="${r.status}"></span></td>
+                <td><b th:text="${r.qr_token}"></b></td>
+            </tr>
+            <tr th:if="${outgoing.isEmpty()}"><td colspan="5" class="empty">You have not requested money yet</td></tr>
+        </table>
+        </div>
+    </div>
+</main>
+</body>
+</html>

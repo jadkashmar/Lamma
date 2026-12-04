@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head}"></head>
+<body class="login-page">
+<div class="auth-card">
+    <div class="brand"><span class="brand-mark">L</span>LAMMA</div>
+    <h1>Sign in</h1>
+    <p>Wallets, transfers and shared expenses.</p>
+    <p th:replace="~{layout :: error}"></p>
+
+    <form method="post" action="/login" class="stack">
+        <label>Phone number
+            <input name="phone" placeholder="07XXXXXXXX" required>
+        </label>
+        <label>6-digit PIN
+            <input name="pin" class="pin" type="password" inputmode="numeric"
+                   pattern="[0-9]{6}" maxlength="6" placeholder="••••••" required>
+        </label>
+        <button>Sign in</button>
+    </form>
+
+    <!-- <details> opens and closes by itself, no JavaScript needed -->
+    <details>
+        <summary>New to Lamma? Create an account</summary>
+        <form method="post" action="/register" class="stack">
+            <input name="phone" placeholder="Phone number" required>
+            <input name="firstName" placeholder="First name" required>
+            <input name="lastName" placeholder="Last name" required>
+            <input name="pin" class="pin" type="password" inputmode="numeric"
+                   pattern="[0-9]{6}" maxlength="6" placeholder="Choose a PIN" required>
+            <button class="secondary">Create account</button>
+        </form>
+    </details>
+</div>
+</body>
+</html>

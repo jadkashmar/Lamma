@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head}"></head>
+<body>
+<aside th:replace="~{layout :: menu('cards')}"></aside>
+<main>
+    <h1>My cards</h1>
+    <p>Saved cards are used to add money to your wallet (Home → Add money).</p>
+    <p th:replace="~{layout :: error}"></p>
+
+    <div class="tiles">
+        <!-- a little picture of each card; only the last 4 digits are stored -->
+        <div class="card-face" th:each="c : ${cards}">
+            <div class="card-title">
+                <b th:text="${#strings.capitalize(c.brand)}"></b>
+                <svg th:replace="~{layout :: icon-card}"></svg>
+            </div>
+            <div class="number" th:text="${'•••• •••• •••• ' + c.last_four}"></div>
+            <div class="card-title">
+                <small th:text="${c.holder_name}"></small>
+                <small th:text="${c.expiry_month + '/' + c.expiry_year}"></small>
+            </div>
+        </div>
+        <p class="card empty" th:if="${cards.isEmpty()}">No cards saved yet</p>
+    </div>
+
+    <form method="post" action="/cards" class="card narrow">
+        <h3>Add a card</h3>
+        <input name="holderName" placeholder="Name on card" required>
+        <input name="number" inputmode="numeric" placeholder="Card number, e.g. 4242 4242 4242 4242" required>
+        <label>Expiry date
+            <input name="expiry" type="month" required>
+        </label>
+        <small>Simulated: no money is taken from the card. The number is checked with the Luhn formula.</small>
+        <button><svg th:replace="~{layout :: icon-add}"></svg>Save card</button>
+    </form>
+</main>
+</body>
+</html>

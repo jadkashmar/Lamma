@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head}"></head>
+<body>
+<aside th:replace="~{layout :: menu('business')}"></aside>
+<main>
+    <h1>My businesses</h1>
+    <p th:replace="~{layout :: error}"></p>
+
+    <div class="row">
+        <div class="card" th:each="b : ${businesses}">
+            <div class="card-title">
+                <h3 th:text="${b.display_name}"></h3>
+                <span class="badge" th:classappend="${b.status}" th:text="${b.status}"></span>
+            </div>
+            <small th:text="${b.legal_name + (b.industry != null ? ' · ' + b.industry : '')}"></small>
+            <div class="amount-big" th:text="${'$' + b.balance}"></div>
+            <form method="post" th:action="@{/business/{id}/bills(id=${b.business_id})}">
+                <textarea name="items" rows="4" required
+                          placeholder="One item per line: name, quantity, price&#10;Burger, 2, 4.50&#10;Cola, 3, 1.25"></textarea>
+                <button>Issue bill</button>
+            </form>
+        </div>
+
+        <form method="post" action="/business" class="card">
+            <h3>New business</h3>
+            <input name="displayName" placeholder="Display name" required>
+            <input name="legalName" placeholder="Legal name" required>
+            <input name="industry" placeholder="Industry, e.g. Restaurant">
+            <button class="secondary"><svg th:replace="~{layout :: icon-business}"></svg>Create business</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2>Bills</h2>
+        <div class="table-scroll">
+        <table>
+            <tr><th>Code</th><th>Business</th><th>Total</th><th>Status</th></tr>
+            <tr th:each="bl : ${bills}">
+                <td><a th:href="@{/bills/{id}(id=${bl.bill_id})}" th:text="${bl.bill_code}"></a></td>
+                <td th:text="${bl.display_name}"></td>
+                <td th:text="${'$' + bl.total_amount}"></td>
+                <td><span class="badge" th:classappend="${bl.status}" th:text="${bl.status}"></span></td>
+            </tr>
+            <tr th:if="${bills.isEmpty()}"><td colspan="4" class="empty">No bills issued yet</td></tr>
+        </table>
+        </div>
+    </div>
+</main>
+</body>
+</html>

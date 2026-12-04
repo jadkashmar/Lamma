@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head}"></head>
+<body>
+<aside th:replace="~{layout :: menu('home')}"></aside>
+<main>
+    <!-- Avatar with initials, name, sign out -->
+    <div class="page-header">
+        <span class="avatar" th:text="${#strings.substring(user.first_name, 0, 1) + #strings.substring(user.last_name, 0, 1)}"></span>
+        <div class="grow">
+            <small>Welcome back</small>
+            <h1 th:text="${user.first_name + ' ' + user.last_name}"></h1>
+        </div>
+        <a href="/logout" class="icon-button" title="Sign out"><svg th:replace="~{layout :: icon-logout}"></svg></a>
+    </div>
+
+    <p th:replace="~{layout :: error}"></p>
+
+    <!-- Only shown when someone asked me for money or invited me to a wallet -->
+    <a class="notice" th:if="${waitingRequests + waitingInvitations > 0}"
+       th:href="${waitingInvitations > 0} ? '/shared' : '/requests'">
+        <svg th:replace="~{layout :: icon-group}"></svg>
+        <span>
+            <th:block th:if="${waitingRequests > 0}" th:text="${waitingRequests + ' payment request(s)'}"></th:block>
+            <th:block th:if="${waitingRequests > 0 and waitingInvitations > 0}"> and </th:block>
+            <th:block th:if="${waitingInvitations > 0}" th:text="${waitingInvitations + ' invitation(s)'}"></th:block>
+            waiting for you
+        </span>
+    </a>
+
+    <div class="columns">
+        <div class="stack">
+            <div class="hero">
+                <div class="card-title">Personal Wallet <span class="badge">USD</span></div>
+                <div class="amount-big" th:text="${'$' + balance}"></div>
+                <small>Available balance · simulated money</small>
+            </div>
+
+            <form method="post" action="/transfer" class="card">
+                <h3>Send money</h3>
+                <input name="phone" placeholder="Receiver's phone" required>
+                <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
+                <select name="categoryId">
+                    <option value="">No category</option>
+                    <option th:each="c : ${categories}" th:value="${c.category_id}" th:text="${c.name}"></option>
+                </select>
+                <button><svg th:replace="~{layout :: icon-send}"></svg>Send Money</button>
+            </form>
+
+            <form method="post" action="/topup" class="card">
+                <h3>Add money</h3>
+                <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
+                <select name="cardId">
+                    <option value="">Cash</option>
+                    <option th:each="c : ${cards}" th:value="${c.card_id}"
+                            th:text="${c.brand + ' •••• ' + c.last_four}"></option>
+                </select>
+                <small th:if="${cards.isEmpty()}">Want to pay by card? <a href="/cards">Add a card</a></small>
+                <button class="secondary"><svg th:replace="~{layout :: icon-add}"></svg>Add Money</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h2>Recent activity</h2>
+            <div th:replace="~{layout :: history(${history})}"></div>
+        </div>
+    </div>
+</main>
+</body>
+</html>
