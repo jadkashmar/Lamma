@@ -1,10 +1,13 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
 <aside th:replace="~{layout :: menu('wallets')}"></aside>
 <main>
-    <h1>Shared wallets</h1>
+    <div class="page-header">
+        <h1 class="grow">Shared wallets</h1>
+        <button type="button" popovertarget="wallet-dialog"><svg th:replace="~{layout :: icon-add}"></svg>New shared wallet</button>
+    </div>
     <p th:replace="~{layout :: error}"></p>
 
     <!-- Invitations waiting for my answer -->
@@ -38,21 +41,41 @@
         <p class="card empty" th:if="${wallets.isEmpty()}">You are not in any shared wallet yet</p>
     </div>
 
-    <form method="post" action="/shared" class="card">
-        <h3>New shared wallet</h3>
-        <input name="name" placeholder="Name, e.g. Apartment" required>
-        <select name="purpose">
-            <option value="general">General</option>
-            <option value="household">Household</option>
-            <option value="trip">Trip</option>
-            <option value="gift">Gift</option>
-            <option value="savings">Savings</option>
-        </select>
-        <input name="description" placeholder="Description (optional)">
-        <input name="targetAmount" type="number" step="0.01" min="0.01" placeholder="Target amount (optional)">
-        <input name="giftPhone" placeholder="Gift for (phone, only for Gift)">
-        <button><svg th:replace="~{layout :: icon-add}"></svg>Create wallet</button>
-    </form>
+    <!-- New shared wallet dialog -> POST /shared -> SharedWalletController.create -> CALL sp_create_shared_wallet -->
+    <div id="wallet-dialog" popover class="dialog">
+        <form method="post" action="/shared" class="stack">
+            <div class="dialog-header">
+                <h2>New shared wallet</h2>
+                <button type="button" class="icon-button" popovertarget="wallet-dialog" popovertargetaction="hide" title="Close">
+                    <svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <label>Name
+                <input name="name" maxlength="50" placeholder="e.g. Apartment" required>
+            </label>
+            <label>Type
+                <select name="purpose">
+                    <option value="general">General</option>
+                    <option value="household">Household</option>
+                    <option value="trip">Trip</option>
+                    <option value="gift">Gift</option>
+                    <option value="savings">Savings</option>
+                </select>
+            </label>
+            <label>What is it for? (optional)
+                <input name="description" maxlength="255">
+            </label>
+            <label>Target amount (optional)
+                <input name="targetAmount" type="number" step="0.01" min="0.01">
+            </label>
+            <label>Gift for (phone number, only for Gift)
+                <input name="giftPhone" autocomplete="off">
+            </label>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" popovertarget="wallet-dialog" popovertargetaction="hide">Cancel</button>
+                <button><svg th:replace="~{layout :: icon-add}"></svg>Create wallet</button>
+            </div>
+        </form>
+    </div>
 </main>
 </body>
 </html>

@@ -1,36 +1,59 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body class="login-page">
-<div class="auth-card">
+<!-- Two views on one page: /login shows Sign in, /login?view=register shows Create account.
+     The template reads ?view= from the address itself (param.view), the controller is unchanged.
+     A failed form comes back to the same address (ErrorHandler uses the Referer), so the same view shows the error. -->
+<main class="auth-card" th:with="showRegister=${param.view != null and param.view[0] == 'register'}">
     <div class="brand"><span class="brand-mark">L</span>LAMMA</div>
-    <h1>Sign in</h1>
-    <p>Wallets, transfers and shared expenses.</p>
-    <p th:replace="~{layout :: error}"></p>
 
-    <form method="post" action="/login" class="stack">
-        <label>Phone number
-            <input name="phone" placeholder="07XXXXXXXX" required>
-        </label>
-        <label>6-digit PIN
-            <input name="pin" class="pin" type="password" inputmode="numeric"
-                   pattern="[0-9]{6}" maxlength="6" placeholder="••••••" required>
-        </label>
-        <button>Sign in</button>
-    </form>
+    <!-- ===================== Sign in ===================== -->
+    <div class="stack" th:unless="${showRegister}">
+        <h1>Sign in</h1>
+        <p class="lead">Wallets, transfers and shared expenses.</p>
+        <p th:replace="~{layout :: error}"></p>
 
-    <!-- <details> opens and closes by itself, no JavaScript needed -->
-    <details>
-        <summary>New to Lamma? Create an account</summary>
-        <form method="post" action="/register" class="stack">
-            <input name="phone" placeholder="Phone number" required>
-            <input name="firstName" placeholder="First name" required>
-            <input name="lastName" placeholder="Last name" required>
-            <input name="pin" class="pin" type="password" inputmode="numeric"
-                   pattern="[0-9]{6}" maxlength="6" placeholder="Choose a PIN" required>
-            <button class="secondary">Create account</button>
+        <!-- POST /login -> AccountController.login -->
+        <form method="post" action="/login" class="stack">
+            <label>Phone number
+                <input name="phone" autocomplete="tel" placeholder="07XXXXXXXX" required>
+            </label>
+            <label>6-digit PIN
+                <input name="pin" class="pin" type="password" inputmode="numeric"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="••••••" title="6 digits" required>
+            </label>
+            <button>Sign in</button>
         </form>
-    </details>
-</div>
+        <p class="switch">New to Lamma? <a href="/login?view=register">Create an account</a></p>
+    </div>
+
+    <!-- ===================== Create account ===================== -->
+    <div class="stack" th:if="${showRegister}">
+        <h1>Create account</h1>
+        <p th:replace="~{layout :: error}"></p>
+
+        <!-- POST /register -> AccountController.register -> CALL sp_register_user -->
+        <form method="post" action="/register" class="stack">
+            <div class="two-columns">
+                <label>First name
+                    <input name="firstName" maxlength="50" required>
+                </label>
+                <label>Last name
+                    <input name="lastName" maxlength="50" required>
+                </label>
+            </div>
+            <label>Phone number
+                <input name="phone" autocomplete="tel" placeholder="07XXXXXXXX" required>
+            </label>
+            <label>Choose a 6-digit PIN
+                <input name="pin" class="pin" type="password" inputmode="numeric"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="••••••" title="6 digits" required>
+            </label>
+            <button>Create account</button>
+        </form>
+        <p class="switch">Already have an account? <a href="/login">Sign in</a></p>
+    </div>
+</main>
 </body>
 </html>

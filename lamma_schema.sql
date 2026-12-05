@@ -500,8 +500,10 @@ BEGIN
   SELECT quantity * unit_price INTO v_item_total
     FROM bill_item WHERE item_id = NEW.item_id;
 
+  -- everyone else's share: INSERT ... ON DUPLICATE KEY UPDATE also fires this trigger, so the user's own
+  -- existing row (primary key user_id + item_id) must not be counted, or changing a claim is wrongly refused
   SELECT COALESCE(SUM(allocated_amount), 0) INTO v_allocated
-    FROM bill_item_selection WHERE item_id = NEW.item_id;
+    FROM bill_item_selection WHERE item_id = NEW.item_id AND user_id <> NEW.user_id;
 
   IF v_allocated + NEW.allocated_amount > v_item_total THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'allocations exceed the item total';

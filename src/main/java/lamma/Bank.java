@@ -76,6 +76,10 @@ public class Bank {
         if (amount == null || amount.signum() <= 0) {
             throw new IllegalArgumentException("Amount must be more than 0");
         }
+        // balance is DECIMAL(14,2): refuse 0.005 instead of letting MySQL round it
+        if (amount.stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException("Amount can have at most 2 decimals");
+        }
         if (fromWallet != null) {
             int changed = db.update(
                     "UPDATE wallet SET balance = balance - ? WHERE wallet_id = ? AND balance >= ?",
@@ -142,6 +146,10 @@ public class Bank {
         Long payerId = (Long) request.get("payer_id");
         if (payerId != null && !payerId.equals(userId)) {
             throw new IllegalStateException("This request is for someone else");
+        }
+        // clear message here; without it MySQL would refuse it anyway (chk_transaction_not_self)
+        if (request.get("requester_id").equals(userId)) {
+            throw new IllegalStateException("You cannot pay your own request");
         }
 
         long transactionId = transfer(myWalletId, (Long) request.get("destination_wallet_id"),
@@ -286,6 +294,41 @@ public class Bank {
         // 3. link the bill to the wallet
         db.update("UPDATE bill SET status = 'collecting', shared_wallet_id = ? WHERE bill_id = ?",
                 sharedWalletId, billId);
+    }
+
+    // How much I claimed on a bill (the sum of my claims on its items).
+    public BigDecimal myBillShare(Long userId, Long billId) {
+        return db.queryForObject(
+                "SELECT COALESCE(SUM(s.allocated_amount), 0) FROM bill_item_selection s " +
+                "JOIN bill_item i ON i.item_id = s.item_id WHERE i.bill_id = ? AND s.user_id = ?",
+                BigDecimal.class, billId, userId);
+    }
+
+    // How much money went from one wallet into another (e.g. from me into a bill's shared wallet).
+    public BigDecimal paidInto(Long fromWallet, Long toWallet) {
+        return db.queryForObject(
+                "SELECT COALESCE(SUM(amount), 0) FROM `transaction` " +
+                "WHERE sender_wallet_id = ? AND receiver_wallet_id = ? AND status = 'completed'",
+                BigDecimal.class, fromWallet, toWallet);
+    }
+
+    // "Pay my share" on a bill being collected: puts what I claimed into the bill's shared wallet,
+    // minus what I already put in. The bill itself is still paid in one go at the end
+    // ("Pay the bill from the shared wallet" -> payBill).
+    @Transactional
+    public void payMyShare(Long userId, Long myWalletId, Long billId) {
+        Map<String, Object> bill = db.queryForMap("SELECT * FROM bill WHERE bill_id = ? FOR UPDATE", billId);
+        if (!bill.get("status").equals("collecting")) {
+            throw new IllegalStateException("Start a group collection first");
+        }
+        Long sharedWalletId = (Long) bill.get("shared_wallet_id");
+        checkMember(userId, sharedWalletId);
+
+        BigDecimal left = myBillShare(userId, billId).subtract(paidInto(myWalletId, sharedWalletId));
+        if (left.signum() <= 0) {
+            throw new IllegalStateException("You already paid your share");
+        }
+        transfer(myWalletId, sharedWalletId, left, "transfer", null);
     }
 
     // Pays the whole bill to the business.

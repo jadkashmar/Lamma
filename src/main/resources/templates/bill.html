@@ -1,8 +1,12 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
 <aside th:replace="~{layout :: menu('')}"></aside>
+<!-- One page per bill (BusinessController.viewBill). bill.status decides what is shown:
+     open       -> claim items, then pay it all or split it with friends
+     collecting -> how much the group collection has, pay the bill from it
+     paid       -> read only -->
 <main>
     <h1 th:text="${'Bill ' + bill.bill_code}"></h1>
     <p th:replace="~{layout :: error}"></p>
@@ -13,20 +17,22 @@
             <span class="badge" th:text="${bill.status}"></span>
         </div>
         <div class="amount-big" th:text="${'$' + bill.total_amount}"></div>
-        <small>Claim the items you had, then pay alone or split it with friends.</small>
+        <small th:text="${'Issued ' + #temporals.format(bill.created_at, 'd MMM yyyy, HH:mm')}"></small>
+        <small th:if="${bill.status == 'open'}">Claim the items you had, then pay alone or split it with friends.</small>
     </div>
 
     <div class="card">
         <h2>Items</h2>
         <div class="table-scroll">
         <table>
-            <tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th><th>Claimed by</th><th></th></tr>
+            <tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th><th>Claimed by</th><th th:if="${bill.status == 'open'}">Claim</th></tr>
             <tr th:each="i : ${items}">
                 <td th:text="${i.name}"></td>
                 <td th:text="${i.quantity}"></td>
                 <td th:text="${'$' + i.unit_price}"></td>
                 <td th:text="${'$' + i.line_total}"></td>
                 <td th:text="${i.claimed_by}"></td>
+                <!-- POST /bills/{id}/claim -> BusinessController.claim (the amount I will pay for this item) -->
                 <td th:if="${bill.status == 'open'}">
                     <form method="post" class="inline" th:action="@{/bills/{id}/claim(id=${bill.bill_id})}">
                         <input type="hidden" name="itemId" th:value="${i.item_id}">
@@ -40,25 +46,36 @@
         </div>
     </div>
 
-    <!-- What can be done depends on the bill's status -->
+    <!-- ---------- open: choose how to pay ---------- -->
     <div class="row" th:if="${bill.status == 'open'}">
+        <!-- POST /bills/{id}/pay -> Bank.payBill (from my personal wallet to the business wallet) -->
         <form method="post" th:action="@{/bills/{id}/pay(id=${bill.bill_id})}" class="card">
-            <h3>Pay it all</h3>
-            <p>Pay the whole bill from your wallet.</p>
+            <h2>Pay the full bill</h2>
+            <p>The whole amount goes from your wallet to the business.</p>
             <button th:text="${'Pay $' + bill.total_amount}"></button>
         </form>
+        <!-- POST /bills/{id}/collect -> Bank.startGroupCollection -->
         <form method="post" th:action="@{/bills/{id}/collect(id=${bill.bill_id})}" class="card">
-            <h3>Split with friends</h3>
+            <h2>Split with friends</h2>
             <p>Creates a shared wallet. Everyone who claimed an item joins it and puts in their share.</p>
             <button class="secondary"><svg th:replace="~{layout :: icon-group}"></svg>Start group collection</button>
         </form>
     </div>
 
+    <!-- ---------- collecting: the group collection ---------- -->
     <div class="card" th:if="${bill.status == 'collecting'}">
-        <h3>Group collection</h3>
+        <h2>Group collection</h2>
         <p>Collected <b th:text="${'$' + bill.collected}"></b> of <b th:text="${'$' + bill.total_amount}"></b>.
            Members put money in from the <a th:href="@{/shared/{id}(id=${bill.shared_wallet_id})}">shared wallet page</a>.</p>
         <progress th:value="${bill.collected}" th:max="${bill.total_amount}"></progress>
+        <!-- My share = what I claimed (Bank.myBillShare); paid = what I already put in (Bank.paidInto) -->
+        <p th:if="${myShare > 0}">Your share: <b th:text="${'$' + myShare}"></b>.
+           You have put in <b th:text="${'$' + myPaid}"></b>.</p>
+        <!-- POST /bills/{id}/pay-share -> Bank.payMyShare (from my wallet into the bill's shared wallet) -->
+        <form method="post" th:action="@{/bills/{id}/pay-share(id=${bill.bill_id})}" th:if="${myShare > myPaid}">
+            <button class="secondary" th:text="${'Pay my share ($' + (myShare - myPaid) + ')'}"></button>
+        </form>
+        <!-- POST /bills/{id}/pay -> Bank.payBill (from the shared wallet: owners and spenders) -->
         <form method="post" th:action="@{/bills/{id}/pay(id=${bill.bill_id})}">
             <button>Pay the bill from the shared wallet</button>
         </form>

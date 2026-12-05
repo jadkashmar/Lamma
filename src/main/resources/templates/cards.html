@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
 <aside th:replace="~{layout :: menu('cards')}"></aside>
@@ -18,22 +18,40 @@
             <div class="number" th:text="${'•••• •••• •••• ' + c.last_four}"></div>
             <div class="card-title">
                 <small th:text="${c.holder_name}"></small>
-                <small th:text="${c.expiry_month + '/' + c.expiry_year}"></small>
+                <small th:text="${'Expires ' + c.expiry_month + '/' + c.expiry_year}"></small>
             </div>
         </div>
-        <p class="card empty" th:if="${cards.isEmpty()}">No cards saved yet</p>
+
+        <!-- Add card: opens the dialog below -->
+        <button type="button" class="add-tile" popovertarget="card-dialog">
+            <svg th:replace="~{layout :: icon-add}"></svg>Add card
+        </button>
     </div>
 
-    <form method="post" action="/cards" class="card narrow">
-        <h3>Add a card</h3>
-        <input name="holderName" placeholder="Name on card" required>
-        <input name="number" inputmode="numeric" placeholder="Card number, e.g. 4242 4242 4242 4242" required>
-        <label>Expiry date
-            <input name="expiry" type="month" required>
-        </label>
-        <small>Simulated: no money is taken from the card. The number is checked with the Luhn formula.</small>
-        <button><svg th:replace="~{layout :: icon-add}"></svg>Save card</button>
-    </form>
+    <!-- Add card dialog -> POST /cards -> CardController.add -->
+    <div id="card-dialog" popover class="dialog">
+        <form method="post" action="/cards" class="stack">
+            <div class="dialog-header">
+                <h2>Add a card</h2>
+                <button type="button" class="icon-button" popovertarget="card-dialog" popovertargetaction="hide" title="Close">
+                    <svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <label>Name on card
+                <input name="holderName" maxlength="100" autocomplete="off" required>
+            </label>
+            <label>Card number
+                <input name="number" inputmode="numeric" autocomplete="off" placeholder="e.g. 4242 4242 4242 4242" required>
+            </label>
+            <label>Expiry date
+                <input name="expiry" type="month" required>
+            </label>
+            <small>Simulated: no money is taken from the card. The number is checked with the Luhn formula.</small>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" popovertarget="card-dialog" popovertargetaction="hide">Cancel</button>
+                <button><svg th:replace="~{layout :: icon-add}"></svg>Save card</button>
+            </div>
+        </form>
+    </div>
 </main>
 </body>
 </html>

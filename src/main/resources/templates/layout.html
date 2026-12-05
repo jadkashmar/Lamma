@@ -1,11 +1,13 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
-<!-- Pieces shared by all pages. Pages include them with th:replace="~{layout :: name}". -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<!-- Pieces shared by all pages. Pages include them with th:replace="~{layout :: name}".
+     No JavaScript anywhere: dialogs use the HTML "popover" attribute (see style.css, section 8). -->
 
 <head th:fragment="head">
     <meta charset="UTF-8">
     <title>Lamma</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/style.css">
 </head>
 
@@ -26,11 +28,32 @@
         <a href="/business" th:classappend="${page == 'business'} ? 'active'">
             <svg th:replace="~{layout :: icon-business}"></svg>Business</a>
     </nav>
-    <form action="/bill" method="get" class="bill-search">
-        <input name="code" placeholder="Bill code" required>
-        <button class="secondary small">Open bill</button>
-    </form>
-    <a href="/logout" class="logout"><svg th:replace="~{layout :: icon-logout}"></svg><span>Sign out</span></a>
+
+    <div class="sidebar-footer">
+        <!-- round button: opens the "Open a bill" dialog below -->
+        <button type="button" class="round-button" popovertarget="bill-dialog" title="Open a bill">
+            <svg th:replace="~{layout :: icon-receipt}"></svg></button>
+        <a href="/logout" class="logout"><svg th:replace="~{layout :: icon-logout}"></svg><span>Sign out</span></a>
+    </div>
+
+    <!-- Open a bill: GET /bill?code=... -> BusinessController.findBill -> /bills/{id} -->
+    <div id="bill-dialog" popover class="dialog">
+        <form action="/bill" method="get" class="stack">
+            <div class="dialog-header">
+                <h2>Open a bill</h2>
+                <button type="button" class="icon-button" popovertarget="bill-dialog" popovertargetaction="hide" title="Close">
+                    <svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <label>Bill code
+                <input name="code" required autocomplete="off" placeholder="e.g. 7F3A9C">
+            </label>
+            <small>Enter the code the business gave you with your bill.</small>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" popovertarget="bill-dialog" popovertargetaction="hide">Cancel</button>
+                <button>Open bill</button>
+            </div>
+        </form>
+    </div>
 </aside>
 
 <!-- Red error box, shown when an action failed (ErrorHandler.java puts the message in "error"). -->
@@ -66,9 +89,10 @@
 <svg th:fragment="icon-add" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
 <svg th:fragment="icon-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
 <svg th:fragment="icon-group" viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
-<svg th:fragment="icon-history" viewBox="0 0 24 24"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
 <svg th:fragment="icon-received" viewBox="0 0 24 24"><path d="M20 5.41L18.59 4 7 15.59V9H5v10h10v-2H8.41z"/></svg>
 <svg th:fragment="icon-sent" viewBox="0 0 24 24"><path d="M9 5v2h6.59L4 18.59 5.41 20 17 8.41V15h2V5z"/></svg>
+<svg th:fragment="icon-receipt" viewBox="0 0 24 24"><path d="M18 17H6v-2h12v2zm0-4H6v-2h12v2zm0-4H6V7h12v2zM3 22l1.5-1.5L6 22l1.5-1.5L9 22l1.5-1.5L12 22l1.5-1.5L15 22l1.5-1.5L18 22l1.5-1.5L21 22V2l-1.5 1.5L18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2 4.5 3.5 3 2v20z"/></svg>
+<svg th:fragment="icon-close" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
 
 </body>
 </html>

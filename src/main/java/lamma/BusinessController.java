@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.SessionAttribute;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 // Businesses issue bills. Customers open a bill by its code, claim items, and pay
 // (alone, or together through a shared wallet).
@@ -56,6 +57,20 @@ public class BusinessController {
         return "redirect:/business";
     }
 
+    // Move money from the business wallet to my personal wallet (only the owner can).
+    // Type 'transfer', not 'withdrawal': the money stays in Lamma (see chk_transaction_endpoints).
+    @PostMapping("/business/{id}/withdraw")
+    public String withdraw(@SessionAttribute Long userId, @SessionAttribute Long walletId,
+                           @PathVariable Long id, @RequestParam BigDecimal amount) {
+        List<Long> businessWallet = db.queryForList(
+                "SELECT wallet_id FROM business WHERE business_id = ? AND owner_user_id = ?", Long.class, id, userId);
+        if (businessWallet.isEmpty()) {
+            throw new IllegalStateException("This is not your business");
+        }
+        bank.transfer(businessWallet.get(0), walletId, amount, "transfer", null);
+        return "redirect:/business";
+    }
+
     // ---------------------------------------------------------------- customer side
 
     // The "Open bill" box in the menu: find the bill by its code.
@@ -70,12 +85,17 @@ public class BusinessController {
     }
 
     @GetMapping("/bills/{id}")
-    public String viewBill(@PathVariable Long id, Model model) {
-        model.addAttribute("bill", db.queryForMap(
+    public String viewBill(@SessionAttribute Long userId, @SessionAttribute Long walletId,
+                           @PathVariable Long id, Model model) {
+        Map<String, Object> bill = db.queryForMap(
                 "SELECT bl.*, b.display_name, w.balance AS collected " +
                 "FROM bill bl JOIN business b ON b.business_id = bl.business_id " +
                 "LEFT JOIN wallet w ON w.wallet_id = bl.shared_wallet_id " +
-                "WHERE bl.bill_id = ?", id));
+                "WHERE bl.bill_id = ?", id);
+        model.addAttribute("bill", bill);
+        // for "Pay my share": what I claimed, and what I already put into the bill's shared wallet
+        model.addAttribute("myShare", bank.myBillShare(userId, id));
+        model.addAttribute("myPaid", bank.paidInto(walletId, (Long) bill.get("shared_wallet_id")));
         // each item, with how much has been claimed and by whom
         model.addAttribute("items", db.queryForList(
                 "SELECT i.*, i.quantity * i.unit_price AS line_total, " +
@@ -96,6 +116,12 @@ public class BusinessController {
         if (!status.equals("open")) {
             throw new IllegalStateException("Items can only be claimed while the bill is open");
         }
+        // itemId comes from the page, so check it really is an item of THIS bill
+        Integer onThisBill = db.queryForObject(
+                "SELECT COUNT(*) FROM bill_item WHERE item_id = ? AND bill_id = ?", Integer.class, itemId, id);
+        if (onThisBill == 0) {
+            throw new IllegalArgumentException("This item is not on this bill");
+        }
         // If I already claimed this item, change my amount instead of adding a second row.
         db.update("INSERT INTO bill_item_selection (user_id, item_id, allocated_amount) VALUES (?, ?, ?) " +
                   "ON DUPLICATE KEY UPDATE allocated_amount = ?", userId, itemId, amount, amount);
@@ -105,6 +131,12 @@ public class BusinessController {
     @PostMapping("/bills/{id}/collect")
     public String startGroupCollection(@SessionAttribute Long userId, @PathVariable Long id) {
         bank.startGroupCollection(userId, id);
+        return "redirect:/bills/" + id;
+    }
+
+    @PostMapping("/bills/{id}/pay-share")
+    public String payMyShare(@SessionAttribute Long userId, @SessionAttribute Long walletId, @PathVariable Long id) {
+        bank.payMyShare(userId, walletId, id);
         return "redirect:/bills/" + id;
     }
 

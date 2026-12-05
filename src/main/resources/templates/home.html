@@ -1,69 +1,111 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
 <aside th:replace="~{layout :: menu('home')}"></aside>
 <main>
-    <!-- Avatar with initials, name, sign out -->
+    <!-- Avatar with initials, greeting -->
     <div class="page-header">
         <span class="avatar" th:text="${#strings.substring(user.first_name, 0, 1) + #strings.substring(user.last_name, 0, 1)}"></span>
         <div class="grow">
             <small>Welcome back</small>
             <h1 th:text="${user.first_name + ' ' + user.last_name}"></h1>
         </div>
-        <a href="/logout" class="icon-button" title="Sign out"><svg th:replace="~{layout :: icon-logout}"></svg></a>
     </div>
 
     <p th:replace="~{layout :: error}"></p>
 
-    <!-- Only shown when someone asked me for money or invited me to a wallet -->
-    <a class="notice" th:if="${waitingRequests + waitingInvitations > 0}"
-       th:href="${waitingInvitations > 0} ? '/shared' : '/requests'">
-        <svg th:replace="~{layout :: icon-group}"></svg>
-        <span>
-            <th:block th:if="${waitingRequests > 0}" th:text="${waitingRequests + ' payment request(s)'}"></th:block>
-            <th:block th:if="${waitingRequests > 0 and waitingInvitations > 0}"> and </th:block>
-            <th:block th:if="${waitingInvitations > 0}" th:text="${waitingInvitations + ' invitation(s)'}"></th:block>
-            waiting for you
-        </span>
-    </a>
-
     <div class="columns">
+        <!-- Left: balance with the main actions, then things that need my attention -->
         <div class="stack">
             <div class="hero">
-                <div class="card-title">Personal Wallet <span class="badge">USD</span></div>
+                <div class="card-title">
+                    <span>Personal wallet</span>
+                    <span class="badge">USD</span>
+                </div>
                 <div class="amount-big" th:text="${'$' + balance}"></div>
                 <small>Available balance · simulated money</small>
+                <!-- popovertarget="..." opens the dialog with that id (no JavaScript) -->
+                <div class="hero-actions">
+                    <button type="button" popovertarget="send-dialog"><svg th:replace="~{layout :: icon-send}"></svg>Send money</button>
+                    <button type="button" class="secondary" popovertarget="add-dialog"><svg th:replace="~{layout :: icon-add}"></svg>Add money</button>
+                    <!-- the "Open a bill" dialog is in layout.html -->
+                    <button type="button" class="secondary" popovertarget="bill-dialog"><svg th:replace="~{layout :: icon-receipt}"></svg>Pay bill</button>
+                </div>
             </div>
 
-            <form method="post" action="/transfer" class="card">
-                <h3>Send money</h3>
-                <input name="phone" placeholder="Receiver's phone" required>
-                <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
-                <select name="categoryId">
-                    <option value="">No category</option>
-                    <option th:each="c : ${categories}" th:value="${c.category_id}" th:text="${c.name}"></option>
-                </select>
-                <button><svg th:replace="~{layout :: icon-send}"></svg>Send Money</button>
-            </form>
-
-            <form method="post" action="/topup" class="card">
-                <h3>Add money</h3>
-                <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
-                <select name="cardId">
-                    <option value="">Cash</option>
-                    <option th:each="c : ${cards}" th:value="${c.card_id}"
-                            th:text="${c.brand + ' •••• ' + c.last_four}"></option>
-                </select>
-                <small th:if="${cards.isEmpty()}">Want to pay by card? <a href="/cards">Add a card</a></small>
-                <button class="secondary"><svg th:replace="~{layout :: icon-add}"></svg>Add Money</button>
-            </form>
+            <!-- Only shown when someone asked me for money or invited me to a wallet -->
+            <a class="notice" th:if="${waitingRequests + waitingInvitations > 0}"
+               th:href="${waitingInvitations > 0} ? '/shared' : '/requests'">
+                <svg th:replace="~{layout :: icon-group}"></svg>
+                <span>
+                    <th:block th:if="${waitingRequests > 0}" th:text="${waitingRequests + ' payment request(s)'}"></th:block>
+                    <th:block th:if="${waitingRequests > 0 and waitingInvitations > 0}"> and </th:block>
+                    <th:block th:if="${waitingInvitations > 0}" th:text="${waitingInvitations + ' invitation(s)'}"></th:block>
+                    waiting for you
+                </span>
+            </a>
         </div>
 
+        <!-- Right: recent activity -->
         <div class="card">
             <h2>Recent activity</h2>
             <div th:replace="~{layout :: history(${history})}"></div>
         </div>
+    </div>
+
+    <!-- Send money dialog -> POST /transfer -> AccountController.transfer -> Bank.transfer -->
+    <div id="send-dialog" popover class="dialog">
+        <form method="post" action="/transfer" class="stack">
+            <div class="dialog-header">
+                <h2>Send money</h2>
+                <button type="button" class="icon-button" popovertarget="send-dialog" popovertargetaction="hide" title="Close">
+                    <svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <label>Receiver's phone number
+                <input name="phone" autocomplete="off" required>
+            </label>
+            <label>Amount (USD)
+                <input name="amount" type="number" step="0.01" min="0.01" required>
+            </label>
+            <label>Category (optional)
+                <select name="categoryId">
+                    <option value="">No category</option>
+                    <option th:each="c : ${categories}" th:value="${c.category_id}" th:text="${c.name}"></option>
+                </select>
+            </label>
+            <small th:text="${'Your balance: $' + balance}"></small>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" popovertarget="send-dialog" popovertargetaction="hide">Cancel</button>
+                <button><svg th:replace="~{layout :: icon-send}"></svg>Send money</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Add money dialog -> POST /topup -> AccountController.topUp -> Bank.topUp -->
+    <div id="add-dialog" popover class="dialog">
+        <form method="post" action="/topup" class="stack">
+            <div class="dialog-header">
+                <h2>Add money</h2>
+                <button type="button" class="icon-button" popovertarget="add-dialog" popovertargetaction="hide" title="Close">
+                    <svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <label>Amount (USD)
+                <input name="amount" type="number" step="0.01" min="0.01" required>
+            </label>
+            <label>Pay with
+                <select name="cardId">
+                    <option value="">Cash</option>
+                    <option th:each="c : ${cards}" th:value="${c.card_id}"
+                            th:text="${#strings.capitalize(c.brand) + ' •••• ' + c.last_four}"></option>
+                </select>
+            </label>
+            <small th:if="${cards.isEmpty()}">Want to pay by card? <a href="/cards">Add a card</a></small>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" popovertarget="add-dialog" popovertargetaction="hide">Cancel</button>
+                <button><svg th:replace="~{layout :: icon-add}"></svg>Add money</button>
+            </div>
+        </form>
     </div>
 </main>
 </body>

@@ -47,7 +47,7 @@ The pieces:
 
 | Layer | What it is here | Files |
 |---|---|---|
-| Pages | Server-rendered HTML (Thymeleaf templates) + one CSS file. **There is no JavaScript.** Every button is a `<form method="post">`. | `src/main/resources/templates/*.html`, `static/style.css` |
+| Pages | Server-rendered HTML (Thymeleaf templates) + one CSS file. **There is no JavaScript.** Every action is a `<form method="post">`. The dialogs (Send money, Add money, ...) open with the HTML `popover` attribute: `<button popovertarget="send-dialog">` shows `<div id="send-dialog" popover>`; the browser does it, no script. If a form in a dialog fails, the page reloads with the red error at the top and the dialog closed (no JavaScript to keep it open). | `src/main/resources/templates/*.html`, `static/style.css` |
 | Web layer | Spring MVC controllers. One method per URL. | `*Controller.java` |
 | Business logic | `Bank`: every operation that writes more than one table, wrapped in `@Transactional`. Simple single-statement actions run their SQL directly in the controller. | `Bank.java` |
 | Rules | Adjustable numbers and role lists. | `Rules.java` |
@@ -115,15 +115,15 @@ Lamma/
 | File | Purpose |
 |---|---|
 | `application.properties` | MySQL URL/user/password, port 8080, session tracking by cookie. |
-| `static/style.css` | All styling. Colour variables at the top (`--primary`, `--hero`, ...); dark colours in `@media (prefers-color-scheme: dark)`; phone layout in `@media (max-width: 820px)`. |
-| `templates/layout.html` | Shared fragments: `head`, `menu(page)` (sidebar), `error` (red box), `history(rows)` (transaction list), and `icon-*` SVG icons. |
-| `templates/login.html` | Sign-in form → `POST /login`; register form inside `<details>` → `POST /register`. |
-| `templates/home.html` | Avatar header, "waiting for you" notice, balance card, Send money form → `POST /transfer`, Add money form → `POST /topup`, recent activity. |
-| `templates/cards.html` | Saved card pictures; Add a card form → `POST /cards`. |
-| `templates/shared-list.html` | Invitations (accept/decline), wallet tiles, New shared wallet form → `POST /shared`. |
-| `templates/shared-wallet.html` | One wallet: balance card, Put money in, Take money out (owner/spender), Invite (owner), Members (role change/remove for owner), invited people, New expense, Expenses, History. |
-| `templates/requests.html` | Request money, Pay a QR code, "Sent to me" (Pay/Decline), "Sent by me". |
-| `templates/business.html` | My businesses, Issue bill, New business, bills table. |
+| `static/style.css` | All styling, light theme only (blue and white). Colour variables at the top (`--primary`, `--hero`, ...); dialogs in section 8 (`.dialog`); phone layout in `@media (max-width: 820px)`. |
+| `templates/layout.html` | Shared fragments: `head`, `menu(page)` (sidebar, with the round "Open a bill" button and its dialog), `error` (red box), `history(rows)` (transaction list), and `icon-*` SVG icons. |
+| `templates/login.html` | Two views: `/login` shows Sign in → `POST /login`; `/login?view=register` shows Create account → `POST /register` (the template reads `param.view`). |
+| `templates/home.html` | Avatar header, balance card with Send money / Add money / Pay bill buttons that open dialogs (→ `POST /transfer`, `POST /topup`, `GET /bill`), "waiting for you" notice, recent activity. |
+| `templates/cards.html` | Saved card pictures; Add card tile opens a dialog → `POST /cards`. |
+| `templates/shared-list.html` | Invitations (accept/decline), wallet tiles, New shared wallet dialog → `POST /shared`. |
+| `templates/shared-wallet.html` | One wallet: balance card with buttons (Put money in, Take money out (owner/spender), New expense, Invite (owner)) that open dialogs; Members (role change/remove for owner), invited people, Expenses, History. |
+| `templates/requests.html` | Request money and Pay a QR code dialogs, Incoming requests (Pay/Decline), Outgoing requests. |
+| `templates/business.html` | My businesses (cards with balance and an Issue bill dialog), New business dialog, bills table. |
 | `templates/bill.html` | Bill items with Claim forms, Pay it all, Start group collection, collection progress. |
 
 How a template gets its data: the controller does `model.addAttribute("wallets", db.queryForList(...))`, and the
@@ -213,7 +213,7 @@ everything and pass the error on to Java.
 Format: **page/form → URL → controller method → Bank method → SQL → result**.
 
 ### 4.1 Register
-`login.html` (form inside `<details>`) → `POST /register` → `AccountController.register`
+`login.html` (the `/login?view=register` view) → `POST /register` → `AccountController.register`
 1. Checks the PIN length/digits against `Rules.PIN_LENGTH`.
 2. `CALL sp_register_user(?, ?, ?, ?, @new_user_id)` creates the `user` row (with `pin_hash`) and a `wallet` row (type personal).
 3. Calls `login(...)` to sign straight in.
@@ -247,6 +247,7 @@ Sidebar "Sign out" link → `GET /logout` → `AccountController.logout` → `se
    - `UPDATE wallet SET balance = balance - ? WHERE wallet_id = ? AND balance >= ?`. If 0 rows changed → "Not enough balance" (rollback).
    - `UPDATE wallet SET balance = balance + ? WHERE wallet_id = ?`
    - `INSERT INTO transaction (...) VALUES (..., 'completed', NOW())` with reference `"TX" + randomCode(...)`.
+- Before any UPDATE, `Bank.transfer` refuses an amount with more than 2 decimals (`amount.stripTrailingZeros().scale() > 2`): `balance` is `DECIMAL(14,2)`, so MySQL would otherwise round 0.005 silently.
 - Sending to yourself fails on `chk_transaction_not_self`.
 
 ### 4.7 Cards
@@ -289,16 +290,18 @@ The template shows or hides forms by role, e.g. `th:if="${myRole == 'owner'}"` o
 ### 4.15 Payment requests and QR codes
 - Create: `requests.html` → `POST /requests` → `RequestController.create`. Phone given → request to that person. Phone empty → open QR request: `qr_type 'dynamic'`, `qr_token = randomCode(Rules.QR_CODE_LENGTH)`, `expires_at = NOW() + INTERVAL ? HOUR` (`Rules.QR_REQUEST_VALID_HOURS`).
 - Pay: `POST /requests/{id}/pay` → `Bank.payRequest`: expire old ones, lock the request (`FOR UPDATE`), must be pending, must be for me (or open), `transfer(..., "request_payment", ...)` to the destination wallet, then status 'paid' with `transaction_id`.
-- Pay by code: `POST /requests/pay-code` → `RequestController.payByCode` → finds `request_id` by `qr_token` → `Bank.payRequest`. Paying your own QR fails on `chk_pr_not_self`.
+- Pay by code: `POST /requests/pay-code` → `RequestController.payByCode` → finds `request_id` by `qr_token` → `Bank.payRequest`. Paying your own QR is refused in `Bank.payRequest` (`requester_id` equals me → "You cannot pay your own request"). Without that check it would still fail: the request pays into your own wallet, so the INSERT in `transfer` breaks `chk_transaction_not_self` and everything rolls back.
 - Decline: `POST /requests/{id}/decline` → one `UPDATE` limited to my own pending request.
 - Expiry: `Bank.expireOldRequests` runs at the start of `RequestController.page`, `AccountController.home` and `Bank.payRequest`.
 
 ### 4.16 Businesses and bills
 - Create business: `business.html` → `POST /business` → `Bank.createBusiness`: `INSERT INTO wallet (..., 'business')`, `LAST_INSERT_ID()`, `INSERT INTO business (..., 'active')`.
 - Issue bill: `POST /business/{id}/bills` → `BusinessController.createBill` (checks I own the business) → `Bank.createBill`: parses lines `name, quantity, price`, totals them, inserts `bill` with `randomCode(Rules.BILL_CODE_LENGTH)`, then each `bill_item`.
-- Open bill: sidebar "Open bill" form → `GET /bill?code=...` → `BusinessController.findBill` → redirect to `/bills/{id}` → `viewBill` (items with `SUM` of claims and `GROUP_CONCAT` of who claimed).
-- Claim: `POST /bills/{id}/claim` → `BusinessController.claim`: only while open; `INSERT ... ON DUPLICATE KEY UPDATE` (claiming again changes my amount). Over-claiming is blocked by trigger `trg_bis_allocation_ins/upd`.
+- Withdraw: "Withdraw" on a business card → `POST /business/{id}/withdraw` → `BusinessController.withdraw`: finds the business's `wallet_id` only if I own it (else "This is not your business"), then `Bank.transfer(businessWallet, myWallet, amount, "transfer", null)` (balance check, 2-decimal check, one transaction). Type `'transfer'`, not `'withdrawal'`: `chk_transaction_endpoints` says a withdrawal has no receiver (money leaves Lamma), but here it goes to my personal wallet.
+- Open bill: the round button in the sidebar (or "Pay bill" on Home) opens the "Open a bill" dialog → `GET /bill?code=...` → `BusinessController.findBill` → redirect to `/bills/{id}` → `viewBill` (items with `SUM` of claims and `GROUP_CONCAT` of who claimed).
+- Claim: `POST /bills/{id}/claim` → `BusinessController.claim`: only while open; checks the item is on this bill (`SELECT COUNT(*) FROM bill_item WHERE item_id = ? AND bill_id = ?`, because `itemId` comes from the page); `INSERT ... ON DUPLICATE KEY UPDATE` (claiming again changes my amount). Over-claiming is blocked by trigger `trg_bis_allocation_ins/upd`. The insert trigger leaves out my own earlier claim (`AND user_id <> NEW.user_id`): `ON DUPLICATE KEY UPDATE` runs the INSERT trigger first, so without that, changing my claim from 5 to 10 on a 10 item counted 5 + 10 and was refused.
 - Group collection: `POST /bills/{id}/collect` → `Bank.startGroupCollection`: lock bill, must be open, create a shared wallet (purpose `bill_split`) with me as owner, add every other claimer as contributor (`INSERT ... SELECT DISTINCT`), set bill to 'collecting'.
+- Pay my share: on a collecting bill, `POST /bills/{id}/pay-share` → `Bank.payMyShare`: lock bill, must be collecting, `checkMember`; my share = `Bank.myBillShare` (`SUM(allocated_amount)` of my claims on this bill) minus `Bank.paidInto` (`SUM(amount)` of my completed transactions into the bill's shared wallet, so money put in by hand counts too); if nothing is left → "You already paid your share", else `transfer(myWallet, sharedWallet, left, "transfer", null)`. The bill page shows "Your share" and "You have put in" with the same two methods.
 - Pay: `POST /bills/{id}/pay` → `Bank.payBill`: lock bill; if collecting, pay from the group wallet (only `ROLES_THAT_CAN_SPEND`), else from my wallet; `transfer(..., "bill_payment", ...)` to the business wallet; status 'paid'.
 
 ### 4.17 Errors
@@ -453,7 +456,7 @@ phone number that does not exist. Even numbers in `INTERVAL ? MINUTE` and `LIMIT
 16. **What is `LAST_INSERT_ID()` and why is it safe?** The auto-increment id from the last INSERT on this connection; inside `@Transactional` all statements share one connection.
 17. **What does `v_wallet_activity` return?** One row per wallet per transaction; negative for the sender, positive for the receiver; `other_side` names the other party.
 18. **How does a QR request expire?** `expires_at` is set at creation; `Bank.expireOldRequests` marks pending ones past `expires_at` as 'expired' whenever requests are loaded or paid.
-19. **Why can't you pay your own QR code?** `chk_pr_not_self` (`payer_id <> requester_id`) fails when `payRequest` sets `payer_id` to you.
+19. **Why can't you pay your own QR code?** `Bank.payRequest` checks it first and says "You cannot pay your own request". The database would refuse it anyway: the request pays into your own wallet, so the `INSERT INTO transaction` breaks `chk_transaction_not_self` and the whole `payRequest` rolls back (and `chk_pr_not_self` is a third safety net).
 20. **How is a bill split with friends?** `Bank.startGroupCollection` creates a `bill_split` shared wallet, adds the claimers, sets the bill to 'collecting'; members contribute; `payBill` pays from that wallet.
 21. **What prevents claiming more than an item costs?** Triggers `trg_bis_allocation_ins` / `_upd`.
 22. **How are errors shown to the user?** `ErrorHandler.handle` → flash attribute `error` → `layout :: error` fragment on every page.
@@ -617,7 +620,7 @@ public String cancel(@SessionAttribute Long userId, @PathVariable Long id) {
     return "redirect:/requests";
 }
 ```
-`requests.html`, "Sent by me" table: add a `<td>` with
+`requests.html`, "Outgoing requests" table: add a `<td>` with
 `<form th:if="${r.status == 'pending'}" method="post" th:action="@{/requests/{id}/cancel(id=${r.request_id})}"><button class="small secondary">Cancel</button></form>`
 (and a matching empty `<th>`). `'cancelled'` already exists in the status ENUM.
 
@@ -766,10 +769,10 @@ Use a second browser (or a private window) for the second user, so both stay sig
 | 10 | Lina, Omar | Requests → Pay | Lina $0.00, Omar $35.00, Apartment $90.00 |
 | 11 | Lina (spender) | Apartment → Expenses → Pay from wallet | Apartment $45.00, expense "paid" |
 | 12 | Omar (contributor) | Apartment: no "Take money out" form | Roles enforced (a forced POST gives "Only owner or spender members can do this") |
-| 13 | Omar | Requests → Request money, phone empty, 5, "Coffee" | QR code shown in "Sent by me" |
+| 13 | Omar | Requests → Request money, phone empty, 5, "Coffee" | QR code shown in "Outgoing requests" |
 | 14 | Ahmad | Requests → Pay a QR code with Omar's code | Ahmad $20.00, Omar $40.00 |
 | 15 | Ahmad | Business → New business "Blue Cafe", "Blue Cafe LLC", Restaurant; Issue bill `Burger, 2, 4.50` / `Juice, 2, 2.00` | Bill total $13.00, code shown |
-| 16 | Lina | Open bill (sidebar) with the code; Claim Burger 4.50 and Juice 2.00 | |
+| 16 | Lina | Open bill (round button in the sidebar) with the code; Claim Burger 4.50 and Juice 2.00 | |
 | 17 | Omar | Open the bill; Claim Burger 4.50 and Juice 2.00 | Items fully claimed |
 | 18 | Lina | Start group collection | New wallet "Bill <code>": Lina owner, Omar contributor |
 | 19 | Lina | Home → Add money 20 (Cash); bill wallet → Put money in 6.50 | |

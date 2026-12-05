@@ -1,50 +1,118 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
 <aside th:replace="~{layout :: menu('business')}"></aside>
 <main>
-    <h1>My businesses</h1>
+    <div class="page-header">
+        <h1 class="grow">My businesses</h1>
+        <button type="button" class="secondary" popovertarget="business-dialog">
+            <svg th:replace="~{layout :: icon-add}"></svg>New business</button>
+    </div>
     <p th:replace="~{layout :: error}"></p>
 
-    <div class="row">
+    <!-- One card per business I own, with its wallet balance and an "Issue bill" button -->
+    <div class="tiles">
         <div class="card" th:each="b : ${businesses}">
             <div class="card-title">
-                <h3 th:text="${b.display_name}"></h3>
+                <h2 th:text="${b.display_name}"></h2>
                 <span class="badge" th:classappend="${b.status}" th:text="${b.status}"></span>
             </div>
             <small th:text="${b.legal_name + (b.industry != null ? ' · ' + b.industry : '')}"></small>
             <div class="amount-big" th:text="${'$' + b.balance}"></div>
-            <form method="post" th:action="@{/business/{id}/bills(id=${b.business_id})}">
-                <textarea name="items" rows="4" required
-                          placeholder="One item per line: name, quantity, price&#10;Burger, 2, 4.50&#10;Cola, 3, 1.25"></textarea>
-                <button>Issue bill</button>
-            </form>
-        </div>
+            <small>Business wallet: money from paid bills</small>
+            <div>
+                <button type="button" th:attr="popovertarget=${'bill-for-' + b.business_id}">
+                    <svg th:replace="~{layout :: icon-receipt}"></svg>Issue bill</button>
+                <button type="button" class="secondary" th:attr="popovertarget=${'withdraw-from-' + b.business_id}">
+                    <svg th:replace="~{layout :: icon-cash}"></svg>Withdraw</button>
+            </div>
 
-        <form method="post" action="/business" class="card">
-            <h3>New business</h3>
-            <input name="displayName" placeholder="Display name" required>
-            <input name="legalName" placeholder="Legal name" required>
-            <input name="industry" placeholder="Industry, e.g. Restaurant">
-            <button class="secondary"><svg th:replace="~{layout :: icon-business}"></svg>Create business</button>
-        </form>
+            <!-- Withdraw dialog (one per business) -> POST /business/{id}/withdraw -> BusinessController.withdraw -->
+            <div th:id="${'withdraw-from-' + b.business_id}" popover class="dialog">
+                <form method="post" th:action="@{/business/{id}/withdraw(id=${b.business_id})}" class="stack">
+                    <div class="dialog-header">
+                        <h2 th:text="${'Withdraw from ' + b.display_name}"></h2>
+                        <button type="button" class="icon-button" title="Close" popovertargetaction="hide"
+                                th:attr="popovertarget=${'withdraw-from-' + b.business_id}">
+                            <svg th:replace="~{layout :: icon-close}"></svg></button>
+                    </div>
+                    <label>Amount (to your personal wallet)
+                        <input name="amount" type="number" step="0.01" min="0.01" th:max="${b.balance}" required>
+                    </label>
+                    <small th:text="${'Available: $' + b.balance}"></small>
+                    <div class="dialog-actions">
+                        <button type="button" class="secondary" popovertargetaction="hide"
+                                th:attr="popovertarget=${'withdraw-from-' + b.business_id}">Cancel</button>
+                        <button>Withdraw</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Issue bill dialog (one per business) -> POST /business/{id}/bills -> BusinessController.createBill -->
+            <div th:id="${'bill-for-' + b.business_id}" popover class="dialog">
+                <form method="post" th:action="@{/business/{id}/bills(id=${b.business_id})}" class="stack">
+                    <div class="dialog-header">
+                        <h2 th:text="${'New bill: ' + b.display_name}"></h2>
+                        <button type="button" class="icon-button" title="Close" popovertargetaction="hide"
+                                th:attr="popovertarget=${'bill-for-' + b.business_id}">
+                            <svg th:replace="~{layout :: icon-close}"></svg></button>
+                    </div>
+                    <label>Items, one per line: name, quantity, price
+                        <textarea name="items" rows="5" required
+                                  placeholder="Burger, 2, 4.50&#10;Cola, 3, 1.25"></textarea>
+                    </label>
+                    <small>The total is added up on the server (Bank.createBill).</small>
+                    <div class="dialog-actions">
+                        <button type="button" class="secondary" popovertargetaction="hide"
+                                th:attr="popovertarget=${'bill-for-' + b.business_id}">Cancel</button>
+                        <button>Issue bill</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <p class="card empty" th:if="${businesses.isEmpty()}">You have no business yet. Create one with New business.</p>
     </div>
 
     <div class="card">
         <h2>Bills</h2>
         <div class="table-scroll">
         <table>
-            <tr><th>Code</th><th>Business</th><th>Total</th><th>Status</th></tr>
+            <tr><th>Code</th><th>Business</th><th>Issued</th><th>Total</th><th>Status</th></tr>
             <tr th:each="bl : ${bills}">
                 <td><a th:href="@{/bills/{id}(id=${bl.bill_id})}" th:text="${bl.bill_code}"></a></td>
                 <td th:text="${bl.display_name}"></td>
+                <td th:text="${#temporals.format(bl.created_at, 'd MMM yyyy, HH:mm')}"></td>
                 <td th:text="${'$' + bl.total_amount}"></td>
                 <td><span class="badge" th:classappend="${bl.status}" th:text="${bl.status}"></span></td>
             </tr>
-            <tr th:if="${bills.isEmpty()}"><td colspan="4" class="empty">No bills issued yet</td></tr>
+            <tr th:if="${bills.isEmpty()}"><td colspan="5" class="empty">No bills issued yet</td></tr>
         </table>
         </div>
+    </div>
+
+    <!-- New business dialog -> POST /business -> BusinessController.create -> Bank.createBusiness -->
+    <div id="business-dialog" popover class="dialog">
+        <form method="post" action="/business" class="stack">
+            <div class="dialog-header">
+                <h2>New business</h2>
+                <button type="button" class="icon-button" popovertarget="business-dialog" popovertargetaction="hide" title="Close">
+                    <svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <label>Business name (shown to customers)
+                <input name="displayName" maxlength="100" required>
+            </label>
+            <label>Legal name
+                <input name="legalName" maxlength="150" required>
+            </label>
+            <label>Industry (optional)
+                <input name="industry" maxlength="50" placeholder="e.g. Restaurant">
+            </label>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" popovertarget="business-dialog" popovertargetaction="hide">Cancel</button>
+                <button><svg th:replace="~{layout :: icon-business}"></svg>Create business</button>
+            </div>
+        </form>
     </div>
 </main>
 </body>

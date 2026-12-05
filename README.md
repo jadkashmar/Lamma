@@ -3,6 +3,12 @@
 Money management and transfers app for the Database Systems course.
 Java (Spring Boot) backend, plain HTML + CSS pages, MySQL database.
 
+> **This version** combines the base app with Member 3's page design (light theme only, dialogs without
+> JavaScript), four bug fixes (changing a bill claim, "this item is not on this bill", "you cannot pay your own
+> request", amounts with at most 2 decimals), "Pay my share" on bills and "Withdraw" for business owners.
+> An existing `lamma` database only needs `fix_allocation_trigger.sql` run once (a new one gets it from
+> `lamma_schema.sql`). The original version is kept in git as branch `original-version`.
+
 ## Run it
 
 1. **Create the database.** Open `lamma_schema.sql` in MySQL Workbench and run all of it
@@ -34,7 +40,7 @@ The CDM/LDM diagrams are in [`docs/`](docs/) (`Lamma_CDM_LDM.drawio` opens in dr
 | `src/main/java/lamma/ErrorHandler.java` | Shows any error (including MySQL constraint errors) at the top of the page |
 | `src/main/resources/templates/layout.html` | Pieces every page uses: sidebar menu, error box, history list, icons |
 | `src/main/resources/templates/*.html` | The pages |
-| `src/main/resources/static/style.css` | The styling (same colours as the old app; dark mode follows the computer's setting) |
+| `src/main/resources/static/style.css` | The styling (light theme only, blue and white; dialogs use the HTML `popover` attribute, no JavaScript) |
 
 ## How a request flows
 
@@ -66,5 +72,5 @@ Rows come back as `Map<String, Object>`, so in a template `${user.first_name}` i
 - Take money out of a shared wallet, to yourself or to someone's phone (owner/spender): `transaction`
 - Expenses in a shared wallet: split equally into payment requests, pay from the wallet: `expense`, `payment_request`
 - Payment requests: to a person, or an open QR code valid for 24 hours: `payment_request`
-- Businesses: create (gets its own wallet), issue bills with items: `business`, `bill`, `bill_item`
-- Bills: open by code, claim items, pay alone or collect through a shared wallet: `bill_item_selection`, `bill`
+- Businesses: create (gets its own wallet), issue bills with items, withdraw the business wallet's money to the owner's personal wallet: `business`, `bill`, `bill_item`, `transaction`
+- Bills: open by code, claim items, pay alone or collect through a shared wallet (each person pays their claimed share with "Pay my share"): `bill_item_selection`, `bill`

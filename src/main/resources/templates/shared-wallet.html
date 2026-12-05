@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
 <aside th:replace="~{layout :: menu('wallets')}"></aside>
@@ -27,35 +27,19 @@
         </th:block>
         <small th:if="${wallet.gift_for}" th:text="${'Gift for ' + wallet.gift_for}"></small>
         <small th:if="${wallet.description}" th:text="${wallet.description}"></small>
-    </div>
 
-    <div class="row">
-        <form method="post" th:action="@{/shared/{id}/contribute(id=${wallet.wallet_id})}" class="card">
-            <h3>Put money in</h3>
-            <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
-            <button><svg th:replace="~{layout :: icon-add}"></svg>Contribute</button>
-        </form>
-
-        <!-- owners and spenders only -->
-        <form method="post" th:action="@{/shared/{id}/send(id=${wallet.wallet_id})}" class="card"
-              th:if="${myRole == 'owner' or myRole == 'spender'}">
-            <h3>Take money out</h3>
-            <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
-            <input name="phone" placeholder="To (phone). Empty = your own wallet">
-            <button class="secondary"><svg th:replace="~{layout :: icon-send}"></svg>Send</button>
-        </form>
-
-        <!-- owner only -->
-        <form method="post" th:action="@{/shared/{id}/invite(id=${wallet.wallet_id})}" class="card"
-              th:if="${myRole == 'owner'}">
-            <h3>Invite someone</h3>
-            <input name="phone" placeholder="Phone number" required>
-            <select name="role">
-                <option value="contributor">Contributor (puts money in)</option>
-                <option value="spender">Spender (can also take money out)</option>
-            </select>
-            <button class="secondary"><svg th:replace="~{layout :: icon-group}"></svg>Send invitation</button>
-        </form>
+        <!-- Each button opens a dialog below. Only the buttons my role may use are shown;
+             the server checks the role again (Bank.checkRole), hiding a button is not the protection. -->
+        <div class="hero-actions">
+            <button type="button" popovertarget="contribute-dialog"><svg th:replace="~{layout :: icon-add}"></svg>Put money in</button>
+            <!-- owners and spenders only -->
+            <button type="button" class="secondary" popovertarget="take-dialog"
+                    th:if="${myRole == 'owner' or myRole == 'spender'}"><svg th:replace="~{layout :: icon-send}"></svg>Take money out</button>
+            <button type="button" class="secondary" popovertarget="expense-dialog"><svg th:replace="~{layout :: icon-receipt}"></svg>New expense</button>
+            <!-- owner only -->
+            <button type="button" class="secondary" popovertarget="invite-dialog"
+                    th:if="${myRole == 'owner'}"><svg th:replace="~{layout :: icon-group}"></svg>Invite</button>
+        </div>
     </div>
 
     <div class="card">
@@ -95,54 +79,139 @@
         </div>
     </div>
 
-    <div class="row">
-        <form method="post" th:action="@{/shared/{id}/expenses(id=${wallet.wallet_id})}" class="card">
-            <h3>New expense</h3>
-            <input name="title" placeholder="Title, e.g. Electricity" required>
-            <input name="amount" type="number" step="0.01" min="0.01" placeholder="Total amount" required>
-            <select name="categoryId">
-                <option value="">No category</option>
-                <option th:each="c : ${categories}" th:value="${c.category_id}" th:text="${c.name}"></option>
-            </select>
-            <select name="billingPeriod">
-                <option value="one_time">One time</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-                <option value="yearly">Yearly</option>
-            </select>
-            <input name="expenseDate" type="date" required>
-            <small>Split equally: every other member gets a payment request.</small>
-            <button>Add expense</button>
-        </form>
-
-        <div class="card wide">
-            <h2>Expenses</h2>
-            <div class="table-scroll">
-            <table>
-                <tr><th>Date</th><th>Title</th><th>Category</th><th>Period</th><th>Amount</th><th></th></tr>
-                <tr th:each="e : ${expenses}">
-                    <td th:text="${e.expense_date}"></td>
-                    <td th:text="${e.title}"></td>
-                    <td th:text="${e.category}"></td>
-                    <td th:text="${#strings.replace(e.billing_period, '_', ' ')}"></td>
-                    <td th:text="${'$' + e.total_amount}"></td>
-                    <td>
-                        <span th:if="${e.transaction_id}" class="badge paid">paid</span>
-                        <form th:if="${e.transaction_id == null and myRole != 'contributor'}" method="post"
-                              th:action="@{/shared/{id}/expenses/{e}/pay(id=${wallet.wallet_id}, e=${e.expense_id})}">
-                            <button class="small">Pay from wallet</button>
-                        </form>
-                    </td>
-                </tr>
-                <tr th:if="${expenses.isEmpty()}"><td colspan="6" class="empty">No expenses yet</td></tr>
-            </table>
-            </div>
+    <div class="card">
+        <h2>Expenses</h2>
+        <div class="table-scroll">
+        <table>
+            <tr><th>Date</th><th>Title</th><th>Category</th><th>Repeats</th><th>Amount</th><th></th></tr>
+            <tr th:each="e : ${expenses}">
+                <td th:text="${e.expense_date}"></td>
+                <td th:text="${e.title}"></td>
+                <td th:text="${e.category}"></td>
+                <td th:text="${#strings.replace(e.billing_period, '_', ' ')}"></td>
+                <td th:text="${'$' + e.total_amount}"></td>
+                <td>
+                    <span th:if="${e.transaction_id}" class="badge paid">paid</span>
+                    <form th:if="${e.transaction_id == null and myRole != 'contributor'}" method="post"
+                          th:action="@{/shared/{id}/expenses/{e}/pay(id=${wallet.wallet_id}, e=${e.expense_id})}">
+                        <button class="small">Pay from wallet</button>
+                    </form>
+                </td>
+            </tr>
+            <tr th:if="${expenses.isEmpty()}"><td colspan="6" class="empty">No expenses yet. Add one with New expense.</td></tr>
+        </table>
         </div>
     </div>
 
     <div class="card">
         <h2>History</h2>
         <div th:replace="~{layout :: history(${history})}"></div>
+    </div>
+
+    <!-- ---------- dialogs (opened by the buttons on the blue card) ---------- -->
+
+    <!-- POST /shared/{id}/contribute -> SharedWalletController.contribute -->
+    <div id="contribute-dialog" popover class="dialog">
+        <form method="post" th:action="@{/shared/{id}/contribute(id=${wallet.wallet_id})}" class="stack">
+            <div class="dialog-header">
+                <h2>Put money in</h2>
+                <button type="button" class="icon-button" popovertarget="contribute-dialog" popovertargetaction="hide" title="Close">
+                    <svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <label>Amount from your personal wallet (USD)
+                <input name="amount" type="number" step="0.01" min="0.01" required>
+            </label>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" popovertarget="contribute-dialog" popovertargetaction="hide">Cancel</button>
+                <button><svg th:replace="~{layout :: icon-add}"></svg>Put money in</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- POST /shared/{id}/send -> SharedWalletController.sendOut (owners and spenders) -->
+    <div id="take-dialog" popover class="dialog" th:if="${myRole == 'owner' or myRole == 'spender'}">
+        <form method="post" th:action="@{/shared/{id}/send(id=${wallet.wallet_id})}" class="stack">
+            <div class="dialog-header">
+                <h2>Take money out</h2>
+                <button type="button" class="icon-button" popovertarget="take-dialog" popovertargetaction="hide" title="Close">
+                    <svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <label>Amount (USD)
+                <input name="amount" type="number" step="0.01" min="0.01" required>
+            </label>
+            <label>To (phone number, empty = your own wallet)
+                <input name="phone" autocomplete="off">
+            </label>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" popovertarget="take-dialog" popovertargetaction="hide">Cancel</button>
+                <button><svg th:replace="~{layout :: icon-send}"></svg>Send</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- POST /shared/{id}/expenses -> SharedWalletController.addExpense -> Bank.addExpense -->
+    <div id="expense-dialog" popover class="dialog">
+        <form method="post" th:action="@{/shared/{id}/expenses(id=${wallet.wallet_id})}" class="stack">
+            <div class="dialog-header">
+                <h2>New expense</h2>
+                <button type="button" class="icon-button" popovertarget="expense-dialog" popovertargetaction="hide" title="Close">
+                    <svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <label>Title
+                <input name="title" maxlength="100" placeholder="e.g. Electricity" required>
+            </label>
+            <label>Total amount (USD)
+                <input name="amount" type="number" step="0.01" min="0.01" required>
+            </label>
+            <div class="two-columns">
+                <label>Category
+                    <select name="categoryId">
+                        <option value="">No category</option>
+                        <option th:each="c : ${categories}" th:value="${c.category_id}" th:text="${c.name}"></option>
+                    </select>
+                </label>
+                <label>Repeats
+                    <select name="billingPeriod">
+                        <option value="one_time">One time</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="monthly">Monthly</option>
+                        <option value="yearly">Yearly</option>
+                    </select>
+                </label>
+            </div>
+            <label>Date
+                <input name="expenseDate" type="date" required>
+            </label>
+            <small>Split equally: every other member gets a payment request.</small>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" popovertarget="expense-dialog" popovertargetaction="hide">Cancel</button>
+                <button>Add expense</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- POST /shared/{id}/invite -> SharedWalletController.invite (owner only) -->
+    <div id="invite-dialog" popover class="dialog" th:if="${myRole == 'owner'}">
+        <form method="post" th:action="@{/shared/{id}/invite(id=${wallet.wallet_id})}" class="stack">
+            <div class="dialog-header">
+                <h2>Invite someone</h2>
+                <button type="button" class="icon-button" popovertarget="invite-dialog" popovertargetaction="hide" title="Close">
+                    <svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <label>Phone number
+                <input name="phone" autocomplete="off" required>
+            </label>
+            <label>Role
+                <select name="role">
+                    <option value="contributor">Contributor (puts money in)</option>
+                    <option value="spender">Spender (can also take money out)</option>
+                </select>
+            </label>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" popovertarget="invite-dialog" popovertargetaction="hide">Cancel</button>
+                <button><svg th:replace="~{layout :: icon-group}"></svg>Send invitation</button>
+            </div>
+        </form>
     </div>
 </main>
 </body>
