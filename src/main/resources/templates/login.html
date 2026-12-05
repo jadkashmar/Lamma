@@ -50,7 +50,7 @@
             </fieldset>
 
             <!-- Shown only for Personal + Business (app.js): the next fields are about the owner -->
-            <h2 class="owner-heading" hidden>Owner details</h2>
+            <h2 data-show-if="accountType=business" hidden>Owner details</h2>
 
             <div class="two-columns">
                 <label>First name
@@ -68,7 +68,7 @@
 
             <!-- Shown only for a business account (app.js). While hidden it is also disabled,
                  so its fields are not required and not sent. These are the BUSINESS columns. -->
-            <fieldset class="business-fields stack" hidden disabled>
+            <fieldset class="stack" data-show-if="accountType=business" hidden disabled>
                 <legend>Business details</legend>
                 <label>Business name (shown to customers)
                     <input name="businessName" maxlength="100" required>

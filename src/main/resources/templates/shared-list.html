@@ -33,7 +33,7 @@
                 <div class="amount-big" th:text="${'$' + personalBalance}"></div>
                 <small>Send and add money on Home</small>
             </a>
-            <a class="card tile" th:each="b : ${businesses}" href="/business">
+            <a class="card tile" th:each="b : ${businesses}" th:href="@{/business(id=${b.business_id})}">
                 <div class="card-title">
                     <h3 th:text="${b.display_name}"></h3>
                     <span class="badge">business</span>
@@ -54,57 +54,94 @@
                     <span class="badge">gift</span>
                 </div>
                 <div class="amount-big" th:text="${'$' + g.balance}"></div>
-                <small th:text="${'Started by ' + g.from_name + '. They can send it to you from the wallet.'}"></small>
+                <small th:text="${g.status == 'closed' ? 'Given to you by ' + g.from_name
+                                                     : 'Being collected by ' + g.from_name}"></small>
             </div>
         </div>
     </section>
 
-    <!-- One tile per shared wallet I am a member of (gift wallets are shared wallets with purpose "gift") -->
+    <!-- One tile per shared wallet I am a member of. kind comes from shared_wallet.purpose (Bank.kindOf):
+         general, gift, or bill (a bill collection, made from a bill: its tile opens the bill page). -->
     <section aria-labelledby="shared-title" class="stack">
-        <h2 id="shared-title">Shared wallets</h2>
+        <div class="page-header">
+            <h2 id="shared-title" class="grow">Shared wallets</h2>
+            <button type="button" data-open="wallet-dialog"><svg th:replace="~{layout :: icon-add}"></svg>New shared wallet</button>
+        </div>
+        <!-- active wallets here; closed ones (wallet.status 'closed': a given gift, a paid bill's collection) are
+             kept under Archived wallets below, with the same tile (fragment "tile") -->
         <div class="tiles">
-            <a class="card tile" th:each="w : ${wallets}" th:href="@{/shared/{id}(id=${w.wallet_id})}">
+            <th:block th:each="w : ${wallets.?[status != 'closed']}">
+            <a class="card tile" th:fragment="tile(w)"
+               th:href="${w.bill_id != null ? '/bills/' + w.bill_id : '/shared/' + w.wallet_id}">
                 <div class="card-title">
-                    <h3 th:text="${w.name}"></h3>
-                    <span class="badge" th:classappend="${w.member_role}" th:text="${w.member_role}"></span>
+                    <!-- bill collection: the business name, then the bill code below -->
+                    <h3 th:text="${w.bill_business != null ? w.bill_business : w.name}"></h3>
+                    <span class="badge" th:text="${w.kind == 'bill' ? 'bill collection' : w.kind}"></span>
                 </div>
                 <div class="amount-big" th:text="${'$' + w.balance}"></div>
-                <small th:text="${#strings.capitalize(#strings.replace(w.purpose, '_', ' '))}"></small>
-                <th:block th:if="${w.target_amount}">
+                <small th:if="${w.kind == 'general'}" th:text="${'You: ' + w.member_role}"></small>
+                <small th:if="${w.kind == 'gift'}"
+                       th:text="${'For ' + w.gift_for + (w.status == 'closed' ? ' · given' : ' · collecting')}"></small>
+                <small th:if="${w.kind == 'bill'}" th:text="${'Bill ' + w.bill_code + ' · ' + w.bill_status}"></small>
+                <th:block th:if="${w.target_amount != null and w.status == 'active'}">
                     <progress th:value="${w.balance}" th:max="${w.target_amount}"
-                              th:attr="aria-label=${'Saved towards target of $' + w.target_amount}"></progress>
+                              th:attr="aria-label=${'Collected towards target of $' + w.target_amount}"></progress>
                     <small th:text="${'Target $' + w.target_amount}"></small>
                 </th:block>
             </a>
-            <p class="card empty" th:if="${wallets.isEmpty()}">You are not in any shared wallet yet</p>
+            </th:block>
+            <p class="card empty" th:if="${wallets.?[status != 'closed'].isEmpty()}">You are not in any active shared wallet. Bill collections appear here when you split a bill.</p>
         </div>
+        <details class="card" th:unless="${wallets.?[status == 'closed'].isEmpty()}" th:with="archived=${wallets.?[status == 'closed']}">
+            <summary th:text="${'Archived wallets (' + archived.size() + ')'}"></summary>
+            <div class="tiles">
+                <th:block th:each="w : ${archived}"><a th:replace="~{shared-list :: tile(${w})}"></a></th:block>
+            </div>
+        </details>
     </section>
 
-    <form method="post" action="/shared" class="card narrow" aria-labelledby="new-wallet-title">
-        <h2 id="new-wallet-title">New shared wallet</h2>
-        <label>Name
-            <input name="name" maxlength="50" placeholder="e.g. Apartment" required>
-        </label>
-        <label>Purpose
-            <select name="purpose">
-                <option value="general">General</option>
-                <option value="household">Household</option>
-                <option value="trip">Trip</option>
-                <option value="gift">Gift</option>
-                <option value="savings">Savings</option>
-            </select>
-        </label>
-        <label>Description (optional)
-            <input name="description" maxlength="255">
-        </label>
-        <label>Target amount (optional)
-            <input name="targetAmount" type="number" step="0.01" min="0.01" inputmode="decimal">
-        </label>
-        <label>Gift for (phone number, only for Gift wallets)
-            <input name="giftPhone" type="tel" inputmode="numeric" pattern="[0-9 \-]{8,12}" maxlength="12" placeholder="71 234 567" title="Phone number, e.g. 71 234 567">
-        </label>
-        <button><svg th:replace="~{layout :: icon-add}"></svg>Create wallet</button>
-    </form>
+    <!-- New shared wallet -> POST /shared -> SharedWalletController.create -> CALL sp_create_shared_wallet.
+         Only General or Gift (bill collections come from a bill). The gift fields show only for Gift (app.js, data-show-if). -->
+    <dialog id="wallet-dialog" aria-labelledby="wallet-dialog-title">
+        <form method="post" action="/shared" class="stack">
+            <div class="dialog-header">
+                <h2 id="wallet-dialog-title">New shared wallet</h2>
+                <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <p class="error" role="alert" tabindex="-1" th:if="${walletError}" th:text="${walletError}"></p>
+            <fieldset class="choice">
+                <legend>Type</legend>
+                <label class="option">
+                    <input type="radio" name="purpose" value="general" checked>
+                    <span><b>General</b><small>Shared money and expenses, e.g. rent or a trip</small></span>
+                </label>
+                <label class="option">
+                    <input type="radio" name="purpose" value="gift">
+                    <span><b>Gift</b><small>Collect money together for someone</small></span>
+                </label>
+            </fieldset>
+            <label>Name
+                <input name="name" maxlength="50" placeholder="e.g. Apartment" required>
+            </label>
+            <label>What is it for? (optional)
+                <input name="description" maxlength="255">
+            </label>
+            <fieldset class="stack" data-show-if="purpose=gift">
+                <legend>Gift details</legend>
+                <label>Gift for (phone number)
+                    <input name="giftPhone" type="tel" inputmode="numeric" pattern="[0-9 \-]{8,12}" maxlength="12" placeholder="71 234 567" title="Phone number, e.g. 71 234 567" required>
+                </label>
+                <label>Target amount (optional)
+                    <input name="targetAmount" type="number" step="0.01" min="0.01" inputmode="decimal">
+                </label>
+                <small>The person the gift is for is not a member: they see it under "Gifts for you".</small>
+            </fieldset>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" data-close>Cancel</button>
+                <button><svg th:replace="~{layout :: icon-add}"></svg>Create wallet</button>
+            </div>
+        </form>
+    </dialog>
 </main>
 </body>
 </html>

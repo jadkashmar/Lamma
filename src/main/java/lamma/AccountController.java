@@ -99,7 +99,9 @@ public class AccountController {
         session.setAttribute("walletId", user.get("wallet_id"));
         // the forms this session already sent (see WebConfig: no double submit)
         session.setAttribute("usedFormTokens", ConcurrentHashMap.newKeySet());
-        return "redirect:/";
+        Object afterLogin = session.getAttribute("afterLogin");   // set by WebConfig for a QR link
+        session.removeAttribute("afterLogin");
+        return "redirect:" + (afterLogin != null ? afterLogin : "/");
     }
 
     // Create a personal or a business account.

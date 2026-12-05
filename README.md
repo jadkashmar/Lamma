@@ -8,6 +8,9 @@ Java (Spring Boot) backend, plain HTML + CSS pages, MySQL database.
 1. **Create the database.** Open `lamma_schema.sql` in MySQL Workbench and run all of it
    (or `mysql -u root -p < lamma_schema.sql`). It creates the `lamma` database, all tables,
    triggers, procedures, views, categories and three demo users.
+   **Already created the database before?** Run only `fix_allocation_trigger.sql` once
+   (`mysql -u root -p < fix_allocation_trigger.sql`, or open it in Workbench and run all). It replaces one trigger
+   so that changing your own bill item choice works; it does not touch any data.
 2. **Set your MySQL password** in `src/main/resources/application.properties`.
 3. **Start the app:** `mvn spring-boot:run` (or run `LammaApplication` from IntelliJ).
 4. Open http://localhost:8080 and sign in with a demo phone number and the PIN `123456`:
@@ -30,7 +33,7 @@ The CDM/LDM diagrams are in [`docs/`](docs/) (`Lamma_CDM_LDM.drawio` opens in dr
 | `src/main/java/lamma/CardController.java` | Saved bank cards (only brand + last 4 digits are stored); add in a dialog, remove a card never used for a top-up |
 | `src/main/java/lamma/SharedWalletController.java` | Wallets page, shared wallets, invitations, roles, money in/out, expenses |
 | `src/main/java/lamma/RequestController.java` | Payment requests and QR codes |
-| `src/main/java/lamma/BusinessController.java` | Businesses (business accounts only), bills, claiming items, paying bills |
+| `src/main/java/lamma/BusinessController.java` | Businesses (business accounts only), bills, paying or splitting a bill |
 | `src/main/java/lamma/WebConfig.java` | Sends you to the login page if you are not logged in; refuses a money form sent twice (`formToken`); adds the notifications to every page |
 | `src/main/java/lamma/ErrorHandler.java` | Shows any error (including MySQL constraint errors) on the page, or inside the dialog the form came from |
 | `src/main/resources/templates/layout.html` | Pieces every page uses: menu (Home, Wallets, Requests, Settings), Open bill button + dialog, notification bell + dialog, toast area, error box, history list, icons |
@@ -67,11 +70,12 @@ Rows come back as `Map<String, Object>`, so in a template `${user.first_name}` i
 - Cards: save a card (Luhn check, expiry check), remove a card that was never used to add money: `payment_card`
 - Notifications (bell): money received, requests, invitations and gifts, built from existing rows (no notification table); read/unread is kept in the browser per user: `transaction`, `payment_request`, `shared_wallet_invitation`, `shared_wallet`
 - Toasts: short "it worked" messages after an action; errors stay in the form
-- Shared wallets: create (optionally a gift for someone, who sees it read-only under "Gifts for you"), contribute: `shared_wallet`, `shared_wallet_member` (procedure `sp_create_shared_wallet`)
+- Shared wallets: create a General wallet or a Gift for someone (who sees it read-only under "Gifts for you" and receives it when the organiser gives it); each kind shows only its own actions (`shared_wallet.purpose`): `shared_wallet`, `shared_wallet_member` (procedure `sp_create_shared_wallet`)
 - Invitations: the owner invites by phone with a role; the person accepts or declines: `shared_wallet_invitation`
 - Roles: owner (everything), spender (can also take money out and pay expenses), contributor (puts money in, adds expenses). The owner changes roles and removes members; others can leave: `shared_wallet_member.member_role`
 - Take money out of a shared wallet, to yourself or to someone's phone (owner/spender): `transaction`
-- Expenses in a shared wallet: split equally into payment requests, pay from the wallet: `expense`, `payment_request`
-- Payment requests: to a person, or an open QR code valid for 24 hours: `payment_request`
+- Expenses in a shared wallet: split equally or by a custom amount per member into payment requests, pay from the wallet: `expense`, `payment_request`
+- Payment requests: to a person, or an open QR code valid for 24 hours, with an optional pay-by date; the requester can cancel a pending one: `payment_request`
+- QR codes (ZXing, drawn on demand, never stored) for requests, bills and invitations: the link opens the request, bill or invitation to check first; paying, joining or accepting is still a button
 - Businesses (business accounts): create (gets its own wallet), issue bills with items: `business`, `bill`, `bill_item`
-- Bills: open by code, claim items, pay alone or collect through a shared wallet: `bill_item_selection`, `bill`
+- Bills: open by code, pay the full bill, or split it: join, choose how many of each item you had, pay your share, then the starter pays the business from the bill's collection wallet: `bill`, `bill_item`, `bill_item_selection`, `shared_wallet` (`bill_split`)

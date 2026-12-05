@@ -3,69 +3,217 @@
 <head th:replace="~{layout :: head}"></head>
 <body>
 <aside th:replace="~{layout :: menu('')}"></aside>
-<main id="main">
-    <h1 th:text="${'Bill ' + bill.bill_code}"></h1>
+<!-- One page per bill (BusinessController.viewBill). bill.status decides what is shown:
+     open       -> Pay full bill, or Split with others
+     collecting -> the split: choose items, pay my share, settle (the bill's collection wallet: bill.shared_wallet_id)
+     paid       -> read only, kept as history
+     merchant (?as=business, owner of the issuing business, checked in BusinessController.viewBill): the same bill
+     without any customer action (no choosing items, paying, joining), plus collection/settlement and the payment received -->
+<main id="main" th:with="isMerchant=${merchant != null}, collecting=${bill.status == 'collecting'},
+                         inSplit=${me != null and merchant == null},
+                         canSettle=${me != null and merchant == null and me.member_role != 'contributor'}">
+    <div class="page-header">
+        <a th:if="${isMerchant}" th:href="@{/business(id=${bill.business_id})}" class="icon-button" title="Back to My businesses" aria-label="Back to My businesses"><svg th:replace="~{layout :: icon-back}"></svg></a>
+        <h1 class="grow" th:text="${'Bill ' + bill.bill_code}"></h1>
+        <span class="badge" th:if="${isMerchant}">Business view</span>
+    </div>
     <p th:replace="~{layout :: error}"></p>
 
     <div class="hero">
         <div class="card-title">
             <span th:text="${bill.display_name}"></span>
             <span class="badge" th:text="${bill.status}"></span>
+            <!-- QR of this bill: others open it (GET /bill?code=...) to pay it or join the split -->
+            <button type="button" class="small secondary" data-open="qr-show" th:if="${bill.status == 'open' or bill.status == 'collecting'}"
+                    th:attr="data-qr-link=${'/bill?code=' + bill.bill_code}, data-qr-code=${bill.bill_code}">Show QR</button>
         </div>
         <div class="amount-big" th:text="${'$' + bill.total_amount}"></div>
-        <small>Claim the items you had, then pay alone or split it with friends.</small>
+        <th:block th:if="${bill.shared_wallet_id != null}">
+            <progress th:value="${bill.status == 'paid' ? bill.total_amount : bill.collected}" th:max="${bill.total_amount}"
+                      aria-label="Collected towards the bill total"></progress>
+            <small th:if="${collecting}"
+                   th:text="${'Collected $' + bill.collected + ' · still missing $' + (bill.total_amount - bill.collected)}"></small>
+        </th:block>
+        <small th:text="${'Issued ' + #temporals.format(bill.created_at, 'd MMM yyyy, h:mm a')}"></small>
+        <small th:if="${bill.status == 'cancelled' and !isMerchant}">The business cancelled this bill: it cannot be paid.</small>
+        <small th:if="${bill.status == 'paid'}" th:text="${'Paid on ' + #temporals.format(bill.paid_at, 'd MMM yyyy, h:mm a')}"></small>
+    </div>
+
+    <!-- ---------- merchant: where the money is ---------- -->
+    <div class="card" th:if="${isMerchant}">
+        <h2>Payment status</h2>
+        <p th:if="${bill.status == 'open'}">Not paid yet. The customer pays it in full or starts a split.</p>
+        <!-- POST /bills/{id}/cancel -> BusinessController.cancelBill: only while open, before any split or payment -->
+        <th:block th:if="${bill.status == 'open' and bill.shared_wallet_id == null}">
+            <div class="page-header">
+                <!-- Edit bill: the Issue bill dialog, filled with this bill's items -> POST /bills/{id}/edit -> Bank.updateBill -->
+                <button type="button" class="small" data-open="edit-bill">Edit bill</button>
+                <form method="post" th:action="@{/bills/{id}/cancel(id=${bill.bill_id})}"
+                      data-confirm="Cancel this bill? Customers will no longer be able to pay or split it.">
+                    <button class="small secondary">Cancel bill</button>
+                </form>
+            </div>
+            <th:block th:with="dialogTitle=${'Edit bill ' + bill.bill_code}, dialogAction=@{/bills/{id}/edit(id=${bill.bill_id})}">
+                <dialog th:replace="~{layout :: bill-items-dialog('edit-bill', ${dialogTitle}, ${dialogAction}, ${items}, 'Save changes')}"></dialog>
+            </th:block>
+        </th:block>
+        <p th:if="${collecting and bill.collected < bill.total_amount}"
+           th:text="${'Being split: $' + bill.collected + ' of $' + bill.total_amount + ' collected. Nothing received yet.'}"></p>
+        <!-- fully collected is not settled: the money is still in the customers' collection wallet -->
+        <p th:if="${collecting and bill.collected >= bill.total_amount}">
+            <span class="badge pending">fully collected</span> The customers have collected the whole amount,
+            but it is not in the business wallet yet. Nothing received yet.</p>
+        <!-- POST /bills/{id}/pay -> Bank.payBill: the business owner may settle a complete collection (settleCollection) -->
+        <form method="post" th:if="${collecting and bill.collected >= bill.total_amount}"
+              th:action="@{/bills/{id}/pay(id=${bill.bill_id})}"
+              th:attr="data-confirm=${'Move $' + bill.total_amount + ' from the collection into the business wallet?'}">
+            <input th:replace="~{layout :: form-token}">
+            <button th:text="${'Receive $' + bill.total_amount}"></button>
+        </form>
+        <p th:if="${bill.status == 'cancelled'}">This bill is cancelled: it cannot be paid or split. It is kept as a record.</p>
+        <th:block th:each="t : ${received}">
+            <p><span class="badge paid">settled</span>
+               <b th:text="${'Received $' + t.amount}"></b>
+               <span th:text="${'on ' + #temporals.format(t.received_at, 'd MMM yyyy, h:mm a') + ' · ' + t.reference_code}"></span></p>
+        </th:block>
     </div>
 
     <div class="card">
         <h2>Items</h2>
         <div class="table-scroll">
         <table>
-            <tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th><th>Claimed by</th><th></th></tr>
+            <tr>
+                <th>Item</th><th>Ordered</th><th>Price</th><th>Total</th>
+                <th th:if="${bill.shared_wallet_id != null}">Chosen by</th>
+                <th:block th:if="${collecting and inSplit}"><th>Still free</th><th>You had</th><th>Your cost</th></th:block>
+            </tr>
             <tr th:each="i : ${items}">
                 <td th:text="${i.name}"></td>
                 <td th:text="${i.quantity}"></td>
                 <td th:text="${'$' + i.unit_price}"></td>
                 <td th:text="${'$' + i.line_total}"></td>
-                <td th:text="${i.claimed_by}"></td>
-                <td th:if="${bill.status == 'open'}">
-                    <form method="post" class="inline" th:action="@{/bills/{id}/claim(id=${bill.bill_id})}">
-                        <input type="hidden" name="itemId" th:value="${i.item_id}">
-                        <input name="amount" type="number" step="0.01" min="0.01" class="short"
-                               th:value="${i.line_total - i.claimed}" required
-                               th:attr="aria-label=${'Amount to claim for ' + i.name}">
-                        <button class="small secondary">Claim</button>
-                    </form>
-                </td>
+                <td th:if="${bill.shared_wallet_id != null}" th:text="${i.chosen_by}"></td>
+                <th:block th:if="${collecting and inSplit}">
+                    <td th:text="${i.max_qty - i.my_qty}"></td>
+                    <!-- POST /bills/{id}/claim -> Bank.claimItem: the server works out quantity * unit price -->
+                    <td>
+                        <form method="post" class="inline" th:action="@{/bills/{id}/claim(id=${bill.bill_id})}">
+                            <input type="hidden" name="itemId" th:value="${i.item_id}">
+                            <input name="quantity" type="number" min="0" step="1" class="short" required
+                                   th:value="${i.my_qty}" th:max="${i.max_qty}"
+                                   th:attr="aria-label=${'How many ' + i.name + ' you had'}">
+                            <button class="small secondary">Save</button>
+                        </form>
+                    </td>
+                    <td th:text="${'$' + i.my_amount}"></td>
+                </th:block>
             </tr>
         </table>
         </div>
     </div>
 
-    <!-- What can be done depends on the bill's status -->
-    <div class="row" th:if="${bill.status == 'open'}">
-        <form method="post" th:action="@{/bills/{id}/pay(id=${bill.bill_id})}" class="card">
-            <h3>Pay it all</h3>
-            <p>Pay the whole bill from your wallet.</p>
+    <!-- ---------- open: choose how to pay ---------- -->
+    <div class="row" th:if="${bill.status == 'open' and !isMerchant}">
+        <!-- POST /bills/{id}/pay -> Bank.payBill (from my personal wallet to the business wallet) -->
+        <form method="post" th:action="@{/bills/{id}/pay(id=${bill.bill_id})}" class="card"
+              th:attr="data-confirm=${'Pay $' + bill.total_amount + ' to ' + bill.display_name + ' from your wallet?'}">
+            <input th:replace="~{layout :: form-token}">
+            <h2>Pay the full bill</h2>
+            <p>The whole amount goes from your wallet to the business.</p>
             <button th:text="${'Pay $' + bill.total_amount}"></button>
         </form>
+        <!-- POST /bills/{id}/collect -> Bank.startGroupCollection -->
         <form method="post" th:action="@{/bills/{id}/collect(id=${bill.bill_id})}" class="card">
-            <h3>Split with friends</h3>
-            <p>Creates a shared wallet. Everyone who claimed an item joins it and puts in their share.</p>
-            <button class="secondary"><svg th:replace="~{layout :: icon-group}"></svg>Start group collection</button>
+            <h2>Split with others</h2>
+            <ol>
+                <li>Start the split, then share the bill code (or invite people).</li>
+                <li>Everyone chooses how many of each item they had.</li>
+                <li>Everyone pays their share; when it is all collected, you pay the business.</li>
+            </ol>
+            <button class="secondary"><svg th:replace="~{layout :: icon-group}"></svg>Start splitting</button>
         </form>
     </div>
 
-    <div class="card" th:if="${bill.status == 'collecting'}">
-        <h3>Group collection</h3>
-        <p>Collected <b th:text="${'$' + bill.collected}"></b> of <b th:text="${'$' + bill.total_amount}"></b>.
-           Members put money in from the <a th:href="@{/shared/{id}(id=${bill.shared_wallet_id})}">shared wallet page</a>.</p>
-        <progress th:value="${bill.collected}" th:max="${bill.total_amount}"></progress>
-        <form method="post" th:action="@{/bills/{id}/pay(id=${bill.bill_id})}">
-            <button>Pay the bill from the shared wallet</button>
+    <!-- ---------- collecting: the split ---------- -->
+    <form method="post" th:action="@{/bills/{id}/join(id=${bill.bill_id})}" class="card narrow" th:if="${collecting and !inSplit and !isMerchant}">
+        <h2>This bill is being split</h2>
+        <p>Join to choose the items you had and pay your share.</p>
+        <button><svg th:replace="~{layout :: icon-group}"></svg>Join the split</button>
+    </form>
+
+    <div class="row" th:if="${collecting and inSplit}">
+        <!-- POST /bills/{id}/share -> Bank.payBillShare (amount = my items - what I paid) -->
+        <form method="post" th:action="@{/bills/{id}/share(id=${bill.bill_id})}" class="card"
+              th:with="due=${me.owed - me.paid}"
+              th:attr="data-confirm=${'Pay $' + due + ' from your wallet?'}">
+            <input th:replace="~{layout :: form-token}">
+            <h2>Your share</h2>
+            <p>Your items cost <b th:text="${'$' + me.owed}"></b>. You paid <b th:text="${'$' + me.paid}"></b>.</p>
+            <button th:if="${due > 0}" th:text="${'Pay my share: $' + due}"></button>
+            <p th:if="${me.owed == 0}" class="muted">Choose your items above first.</p>
+            <p th:if="${me.owed > 0 and due <= 0}" class="muted">Your share is paid.</p>
+        </form>
+
+        <!-- POST /bills/{id}/pay -> Bank.payBill (from the collection wallet, owner or spender, when all is collected) -->
+        <form method="post" th:action="@{/bills/{id}/pay(id=${bill.bill_id})}" class="card" th:if="${canSettle}"
+              th:attr="data-confirm=${'Pay $' + bill.total_amount + ' to ' + bill.display_name + '?'}">
+            <h2>Pay the business</h2>
+            <p th:if="${bill.collected < bill.total_amount}"
+               th:text="${'Waiting for $' + (bill.total_amount - bill.collected) + ' more.'}"></p>
+            <p th:unless="${bill.collected < bill.total_amount}">Everything is collected.</p>
+            <button th:unless="${bill.collected < bill.total_amount}" th:text="${'Pay $' + bill.total_amount + ' to ' + bill.display_name}"></button>
         </form>
     </div>
 
-    <p th:if="${bill.status == 'paid'}" class="notice">This bill is paid.</p>
+    <div class="card" th:if="${people != null}">
+        <div class="page-header">
+            <h2 class="grow">People in the split</h2>
+            <button type="button" class="small secondary" data-open="invite-dialog"
+                    th:if="${collecting and inSplit and me.member_role == 'owner'}"><svg th:replace="~{layout :: icon-group}"></svg>Invite</button>
+        </div>
+        <div class="table-scroll">
+        <table>
+            <tr><th>Name</th><th>Items cost</th><th>Paid</th><th>Status</th></tr>
+            <tr th:each="p : ${people}">
+                <td th:text="${p.first_name + ' ' + p.last_name}"></td>
+                <td th:text="${'$' + p.owed}"></td>
+                <td th:text="${'$' + p.paid}"></td>
+                <td><span class="badge"
+                          th:classappend="${p.owed > 0 and p.paid >= p.owed ? 'paid' : 'pending'}"
+                          th:text="${p.owed == 0 ? 'no items yet' : (p.paid >= p.owed ? 'paid' : (p.paid > 0 ? 'partly paid' : 'not paid'))}"></span></td>
+            </tr>
+        </table>
+        </div>
+    </div>
+
+    <div class="card" th:if="${history != null}">
+        <h2 th:text="${isMerchant ? 'Payments into the collection' : 'Payments'}"></h2>
+        <div th:replace="~{layout :: history(${history})}"></div>
+    </div>
+
+    <!-- merchant: the business wallet's own history (v_wallet_activity), newest first -->
+    <div class="card" th:if="${isMerchant}">
+        <h2 th:text="${bill.display_name + ' wallet: recent activity'}"></h2>
+        <div th:replace="~{layout :: history(${businessHistory})}"></div>
+    </div>
+
+    <!-- Invite to the split: POST /shared/{wallet}/invite (SharedWalletController.invite, always a contributor) -->
+    <dialog id="invite-dialog" aria-labelledby="invite-title" th:if="${collecting and inSplit and me.member_role == 'owner'}">
+        <form method="post" th:action="@{/shared/{id}/invite(id=${bill.shared_wallet_id})}" class="stack">
+            <div class="dialog-header">
+                <h2 id="invite-title">Invite to the split</h2>
+                <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <label>Phone number
+                <input name="phone" type="tel" inputmode="numeric" pattern="[0-9 \-]{8,12}" maxlength="12" placeholder="71 234 567" title="Phone number, e.g. 71 234 567" required>
+            </label>
+            <small>They accept on their Wallets page. Anyone with the bill code can also join.</small>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" data-close>Cancel</button>
+                <button><svg th:replace="~{layout :: icon-group}"></svg>Send invitation</button>
+            </div>
+        </form>
+    </dialog>
 </main>
 </body>
 </html>

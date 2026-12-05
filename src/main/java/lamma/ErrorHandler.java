@@ -27,6 +27,8 @@ public class ErrorHandler {
             case "/transfer" -> "sendError";       // home.html, Send money dialog
             case "/topup"    -> "addError";        // home.html, Add money dialog
             case "/cards"    -> "cardError";       // cards.html, Add card dialog
+            case "/shared"   -> "walletError";     // shared-list.html, New shared wallet dialog
+            case "/requests" -> "requestError";    // requests.html, Request money dialog
             case "/business" -> request.getMethod().equals("POST")
                                 ? "businessError"  // layout.html, Register a business dialog
                                 : "error";         // GET /business by a non-owner: message at the top of the page

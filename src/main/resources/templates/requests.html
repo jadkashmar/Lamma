@@ -4,44 +4,100 @@
 <body>
 <aside th:replace="~{layout :: menu('requests')}"></aside>
 <main id="main">
-    <h1>Payment requests</h1>
+    <div class="page-header">
+        <h1 class="grow">Payment requests</h1>
+        <button type="button" data-open="request-dialog"><svg th:replace="~{layout :: icon-cash}"></svg>Request money</button>
+        <button type="button" class="secondary" data-open="qr-dialog"><svg th:replace="~{layout :: icon-send}"></svg>Pay by code</button>
+    </div>
+    <p class="muted">Request money from a specific person or create a shareable payment request.</p>
     <p th:replace="~{layout :: error}"></p>
 
-    <div class="row">
-        <form method="post" action="/requests" class="card" aria-labelledby="request-title">
+    <!-- POST /requests -> RequestController.create (errors come back as requestError and reopen this dialog) -->
+    <dialog id="request-dialog" aria-labelledby="request-title">
+        <form method="post" action="/requests" class="stack">
             <input th:replace="~{layout :: form-token}">
-            <h2 id="request-title">Request money</h2>
+            <div class="dialog-header">
+                <h2 id="request-title">Request money</h2>
+                <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <p class="error" role="alert" tabindex="-1" th:if="${requestError}" th:text="${requestError}"></p>
             <label>From (phone number)
                 <input name="phone" type="tel" inputmode="numeric" pattern="[0-9 \-]{8,12}" maxlength="12" placeholder="71 234 567" title="Phone number, e.g. 71 234 567">
             </label>
-            <small>Leave the phone empty to make a QR code anyone can pay (valid 24 hours).</small>
-            <label>Amount (USD)
-                <input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required>
-            </label>
+            <small>Leave the phone empty to make a QR code anyone can pay (valid 24 hours unless you pick a date).</small>
+            <div class="two-columns">
+                <label>Amount (USD)
+                    <input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required>
+                </label>
+                <label>Pay by (optional)
+                    <input name="payBy" type="date">
+                </label>
+            </div>
             <label>What is it for? (optional)
                 <input name="description" maxlength="255">
             </label>
-            <button><svg th:replace="~{layout :: icon-cash}"></svg>Send request</button>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" data-close>Cancel</button>
+                <button><svg th:replace="~{layout :: icon-cash}"></svg>Send request</button>
+            </div>
         </form>
+    </dialog>
 
-        <form method="post" action="/requests/pay-code" class="card" aria-labelledby="qr-title">
-            <h2 id="qr-title">Pay a QR code</h2>
+    <!-- GET /requests?code=... -> RequestController.page: shows the request below to check; nothing is paid yet -->
+    <dialog id="qr-dialog" aria-labelledby="qr-title">
+        <form method="get" action="/requests" class="stack">
+            <div class="dialog-header">
+                <h2 id="qr-title">Pay by code</h2>
+                <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <p class="error" role="alert" tabindex="-1" th:if="${qrError}" th:text="${qrError}"></p>
             <label>QR code
                 <input name="code" required autocomplete="off">
             </label>
-            <button class="secondary"><svg th:replace="~{layout :: icon-send}"></svg>Pay</button>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" data-close>Cancel</button>
+                <button>Show the request</button>
+            </div>
         </form>
-    </div>
+    </dialog>
+
+    <!-- One request opened from a QR code or a typed code: check it, then Pay (POST /requests/{id}/pay -> Bank.payRequest) -->
+    <section class="card narrow" th:if="${review != null}" aria-labelledby="review-title">
+        <h2 id="review-title" th:text="${'Request from ' + review.requester}"></h2>
+        <div class="amount-big" th:text="${'$' + review.amount}"></div>
+        <p th:if="${review.description != null}" th:text="${review.description}"></p>
+        <p><span class="badge" th:classappend="${review.status}" th:text="${review.status}"></span>
+           <small th:if="${review.expires_at != null}" th:text="${'Pay by ' + #temporals.format(review.expires_at, 'd MMM yyyy, HH:mm')}"></small></p>
+        <div class="row" th:if="${review.status == 'pending' and review.requester_id != myUserId}">
+            <form method="post" th:action="@{/requests/{id}/pay(id=${review.request_id})}"
+                  th:attr="data-confirm=${'Pay $' + review.amount + ' to ' + review.requester + ' from your wallet?'}">
+                <input th:replace="~{layout :: form-token}">
+                <button th:text="${'Pay $' + review.amount}"></button>
+            </form>
+            <form method="post" th:action="@{/requests/{id}/decline(id=${review.request_id})}" th:if="${review.payer_id != null}">
+                <button class="secondary">Decline</button>
+            </form>
+        </div>
+    </section>
 
     <section class="card" aria-labelledby="incoming-title">
-        <h2 id="incoming-title">Sent to me</h2>
+        <h2 id="incoming-title">Incoming requests</h2>
+        <p class="muted">Other people requesting money from you.</p>
         <div class="table-scroll">
         <table>
-            <tr><th>From</th><th>Description</th><th>Amount</th><th>Status</th><th><span class="muted">Actions</span></th></tr>
+            <tr><th>Requested by</th><th>Description</th><th>Amount</th><th>Dates</th><th>Status</th><th><span class="muted">Actions</span></th></tr>
             <tr th:each="r : ${incoming}">
                 <td th:text="${r.requester}"></td>
                 <td th:text="${r.description}"></td>
                 <td th:text="${'$' + r.amount}"></td>
+                <!-- the same dates cell in both tables: asked (created_at), pay by / expires (expires_at),
+                     paid (the payment transaction's time, only once it is paid) -->
+                <td class="dates" th:fragment="dates(r)">
+                    <small th:text="${'Requested ' + #temporals.format(r.created_at, 'd MMM yyyy, h:mm a')}"></small>
+                    <small th:if="${r.expires_at != null}"
+                           th:text="${(r.qr_token != null ? 'Expires ' : 'Pay by ') + #temporals.format(r.expires_at, 'd MMM yyyy, h:mm a')}"></small>
+                    <small th:if="${r.paid_at != null}" th:text="${'Paid ' + #temporals.format(r.paid_at, 'd MMM yyyy, h:mm a')}"></small>
+                </td>
                 <td><span class="badge" th:classappend="${r.status}" th:text="${r.status}"></span></td>
                 <td>
                     <th:block th:if="${r.status == 'pending'}">
@@ -50,24 +106,34 @@
                     </th:block>
                 </td>
             </tr>
-            <tr th:if="${incoming.isEmpty()}"><td colspan="5" class="empty">Nobody has asked you for money</td></tr>
+            <tr th:if="${incoming.isEmpty()}"><td colspan="6" class="empty">Nobody has asked you for money</td></tr>
         </table>
         </div>
     </section>
 
     <section class="card" aria-labelledby="outgoing-title">
-        <h2 id="outgoing-title">Sent by me</h2>
+        <h2 id="outgoing-title">Outgoing requests</h2>
+        <p class="muted">Money you have requested from other people.</p>
         <div class="table-scroll">
         <table>
-            <tr><th>To</th><th>Description</th><th>Amount</th><th>Status</th><th>QR code</th></tr>
+            <tr><th>Requested from</th><th>Description</th><th>Amount</th><th>Dates</th><th>Status</th><th>QR code</th></tr>
             <tr th:each="r : ${outgoing}">
                 <td th:text="${r.payer != null ? r.payer : 'Anyone with the code'}"></td>
                 <td th:text="${r.description}"></td>
                 <td th:text="${'$' + r.amount}"></td>
+                <td th:replace="~{requests :: dates(${r})}"></td>
                 <td><span class="badge" th:classappend="${r.status}" th:text="${r.status}"></span></td>
-                <td><b th:text="${r.qr_token}"></b></td>
+                <td>
+                    <b th:text="${r.qr_token}"></b>
+                    <!-- open request: link with its code; request to a person: link only that person (or I) can open -->
+                    <button type="button" class="small secondary" data-open="qr-show" th:if="${r.status == 'pending'}"
+                            th:attr="data-qr-link=${r.qr_token != null ? '/requests?code=' + r.qr_token : '/requests?review=' + r.request_id},
+                                     data-qr-code=${r.qr_token != null ? r.qr_token : 'request ' + r.request_id}">Show QR</button>
+                    <form method="post" class="inline" th:if="${r.status == 'pending'}" data-confirm="Cancel this request?"
+                          th:action="@{/requests/{id}/cancel(id=${r.request_id})}"><button class="small secondary">Cancel</button></form>
+                </td>
             </tr>
-            <tr th:if="${outgoing.isEmpty()}"><td colspan="5" class="empty">You have not requested money yet</td></tr>
+            <tr th:if="${outgoing.isEmpty()}"><td colspan="6" class="empty">You have not requested money yet</td></tr>
         </table>
         </div>
     </section>

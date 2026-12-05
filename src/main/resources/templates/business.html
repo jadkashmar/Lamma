@@ -2,54 +2,79 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
-<aside th:replace="~{layout :: menu('settings')}"></aside>
+<aside th:replace="~{layout :: menu('business')}"></aside>
 <main id="main">
-    <!-- Business accounts only: BusinessController checks Bank.checkBusinessAccount before showing this page -->
+    <!-- Business accounts only: BusinessController checks Bank.checkBusinessAccount before showing this page.
+         One business at a time: "selected" (?id=..., checked to be mine on the server, or the first one). -->
     <div class="page-header">
         <a href="/settings" class="icon-button" title="Back to Settings" aria-label="Back to Settings"><svg th:replace="~{layout :: icon-back}"></svg></a>
         <h1 class="grow">My businesses</h1>
-    </div>
-    <p th:replace="~{layout :: error}"></p>
-
-    <div class="row">
-        <section class="card" th:each="b : ${businesses}" th:attr="aria-label=${b.display_name}">
-            <div class="card-title">
-                <h2 th:text="${b.display_name}"></h2>
-                <span class="badge" th:classappend="${b.status}" th:text="${b.status}"></span>
-            </div>
-            <small th:text="${b.legal_name + (b.industry != null ? ' · ' + b.industry : '')}"></small>
-            <div class="amount-big" th:text="${'$' + b.balance}"></div>
-            <form method="post" th:action="@{/business/{id}/bills(id=${b.business_id})}">
-                <label>New bill: one item per line (name, quantity, price)
-                    <textarea name="items" rows="4" required
-                              placeholder="Burger, 2, 4.50&#10;Cola, 3, 1.25"></textarea>
-                </label>
-                <button>Issue bill</button>
-            </form>
-        </section>
-
         <!-- opens the Register a business dialog (layout.html) -->
-        <button type="button" class="add-tile" data-open="business-dialog">
+        <button type="button" class="small secondary" data-open="business-dialog">
             <svg th:replace="~{layout :: icon-add}"></svg>Register another business
         </button>
     </div>
+    <p th:replace="~{layout :: error}"></p>
     <dialog th:replace="~{layout :: business-dialog}"></dialog>
 
-    <section class="card" aria-labelledby="bills-title">
-        <h2 id="bills-title">Bills</h2>
-        <div class="table-scroll">
-        <table>
-            <tr><th>Code</th><th>Business</th><th>Total</th><th>Status</th></tr>
-            <tr th:each="bl : ${bills}">
-                <td><a th:href="@{/bills/{id}(id=${bl.bill_id})}" th:text="${bl.bill_code}"></a></td>
-                <td th:text="${bl.display_name}"></td>
-                <td th:text="${'$' + bl.total_amount}"></td>
-                <td><span class="badge" th:classappend="${bl.status}" th:text="${bl.status}"></span></td>
-            </tr>
-            <tr th:if="${bills.isEmpty()}"><td colspan="4" class="empty">No bills issued yet</td></tr>
-        </table>
+    <!-- business selector: one link per business I own (GET /business?id=...); the shown one has aria-current -->
+    <nav class="business-tabs" aria-label="Your businesses">
+        <a th:each="b : ${businesses}" th:href="@{/business(id=${b.business_id})}" th:text="${b.display_name}"
+           th:attr="aria-current=${b.business_id == selected.business_id ? 'page' : null}"></a>
+    </nav>
+
+    <div class="columns">
+        <div class="stack">
+            <section class="card" aria-labelledby="business-title">
+                <div class="card-title">
+                    <h2 id="business-title" th:text="${selected.display_name}"></h2>
+                    <span class="badge" th:classappend="${selected.status}" th:text="${selected.status}"></span>
+                </div>
+                <small th:text="${selected.legal_name + (selected.industry != null ? ' · ' + selected.industry : '')}"></small>
+                <div class="amount-big" th:text="${'$' + selected.balance}"></div>
+                <small>Business wallet: money from paid bills</small>
+                <div>
+                    <button type="button" data-open="issue-bill" th:if="${selected.status == 'active'}"><svg th:replace="~{layout :: icon-receipt}"></svg>Issue bill</button>
+                </div>
+                <!-- Issue bill dialog (layout :: bill-items-dialog) -> POST /business/{id}/bills -> BusinessController.createBill -->
+                <th:block th:with="dialogTitle=${'New bill: ' + selected.display_name},
+                                   dialogAction=@{/business/{id}/bills(id=${selected.business_id})}">
+                    <dialog th:replace="~{layout :: bill-items-dialog('issue-bill', ${dialogTitle}, ${dialogAction}, null, 'Issue bill')}"></dialog>
+                </th:block>
+            </section>
+
+            <!-- the selected business's bills only -->
+            <section class="card" aria-labelledby="bills-title">
+                <div class="page-header">
+                    <h2 id="bills-title" class="grow">Bills</h2>
+                    <a th:href="@{/business(id=${selected.business_id}, cancelled=${!showCancelled})}"
+                       th:text="${showCancelled ? 'Hide cancelled bills' : 'Show cancelled bills'}"></a>
+                </div>
+                <div class="table-scroll">
+                <table>
+                    <tr><th>Code</th><th>Issued</th><th>Total</th><th>Status</th></tr>
+                    <tr th:each="bl : ${bills}">
+                        <!-- ?as=business: the merchant view of the bill (BusinessController.viewBill checks I own the business) -->
+                        <td><a th:href="@{/bills/{id}(id=${bl.bill_id}, as='business')}" th:text="${bl.bill_code}"></a>
+                            <!-- the customer's QR: opens the bill (GET /bill?code=...) to check before paying or splitting -->
+                            <button type="button" class="small secondary" data-open="qr-show" th:if="${bl.status == 'open' or bl.status == 'collecting'}"
+                                    th:attr="data-qr-link=${'/bill?code=' + bl.bill_code}, data-qr-code=${bl.bill_code}">QR</button></td>
+                        <td th:text="${#temporals.format(bl.created_at, 'd MMM yyyy, h:mm a')}"></td>
+                        <td th:text="${'$' + bl.total_amount}"></td>
+                        <td><span class="badge" th:classappend="${bl.status}" th:text="${bl.status}"></span></td>
+                    </tr>
+                    <tr th:if="${bills.isEmpty()}"><td colspan="4" class="empty">No bills issued yet</td></tr>
+                </table>
+                </div>
+            </section>
         </div>
-    </section>
+
+        <!-- the selected business wallet's activity (v_wallet_activity, same fragment as Home) -->
+        <section class="card" aria-labelledby="activity-title">
+            <h2 id="activity-title">Business wallet activity</h2>
+            <div th:replace="~{layout :: history(${history})}"></div>
+        </section>
+    </div>
 </main>
 </body>
 </html>

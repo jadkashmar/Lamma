@@ -103,12 +103,12 @@ Lamma/
 | `WebConfig.java` | Before every request: if the session has no `userId`, redirect to `/login` (`/login`, `/register`, `/style.css`, `/app.js`, `/error` are allowed without signing in); refuse a money form whose `formToken` was already used (see 4.19). After every shown page: add `notifications` (`Bank.notifications`) and `myUserId` for the bell. | `addInterceptors` → `preHandle`, `postHandle` |
 | `ErrorHandler.java` | Catches every exception thrown by a controller, takes the deepest cause's message (e.g. MySQL's "Check constraint ... is violated"), stores it as a flash attribute, redirects to the `Referer` page. The attribute is `error`, except for forms inside dialogs: `/register` → `registerError`, `/bill` → `billError`, `/transfer` → `sendError`, `/topup` → `addError`, `/cards` → `cardError` (the page shows the message inside that dialog and `app.js` opens it again). | `handle` |
 | `Rules.java` | Business-rule constants: PIN length, lockout, phone number pattern, roles, QR validity, card number length, code lengths, history rows. | (constants only) |
-| `Bank.java` | Multi-table operations, each `@Transactional`. Also helpers. | `cleanPhone`, `checkNewPhone`, `findUserByPhone`, `isBusinessAccount`, `checkBusinessAccount`, `myBusinesses`, `checkMember`, `checkRole`, `randomCode`, `lastInsertId`, `transfer`, `topUp`, `luhnValid`, `expireOldRequests`, `payRequest`, `acceptInvitation`, `addExpense`, `payExpense`, `registerBusinessAccount`, `createBusiness`, `createBill`, `startGroupCollection`, `payBill`, `notifications` |
+| `Bank.java` | Multi-table operations, each `@Transactional`. Also helpers. | `cleanPhone`, `checkNewPhone`, `findUserByPhone`, `isBusinessAccount`, `checkBusinessAccount`, `myBusinesses`, `checkMember`, `checkRole`, `kindOf`, `checkWalletKind`, `randomCode`, `lastInsertId`, `transfer`, `topUp`, `luhnValid`, `expireOldRequests`, `payRequest`, `acceptInvitation`, `completeGift`, `addExpense`, `payExpense`, `registerBusinessAccount`, `createBusiness`, `createBill`, `startGroupCollection`, `billOwed`, `billPaid`, `claimItem`, `payBillShare`, `payBill`, `notifications` |
 | `AccountController.java` | Sign in (PIN + lockout), create account (personal or business), sign out, Home page, add money, send money, Settings (name, phone number, PIN). | `pinAccepted`, `checkNewPin`, `loginPage`, `login`, `register`, `logout`, `home`, `topUp`, `transfer`, `settings`, `updateProfile`, `changePhone`, `changePin` |
 | `CardController.java` | Cards page; save a card (Luhn + expiry checks, stores last 4 digits only); remove an unused card. | `page`, `add`, `remove` |
-| `SharedWalletController.java` | Shared wallets: list, create, view, contribute, take money out, invite, accept/decline, change role, remove, leave, expenses. | `list`, `create`, `view`, `contribute`, `sendOut`, `invite`, `accept`, `decline`, `changeRole`, `remove`, `leave`, `addExpense`, `payExpense` |
-| `RequestController.java` | Payment requests to a person or as an open QR code; pay, decline, pay by code. | `page`, `create`, `pay`, `decline`, `payByCode` |
-| `BusinessController.java` | Businesses and bills (owner side), opening a bill by code, claiming items, group collection, paying. | `page`, `create`, `createBill`, `findBill`, `viewBill`, `claim`, `startGroupCollection`, `pay` |
+| `SharedWalletController.java` | Shared wallets (general and gift): list, create, view, contribute, take money out, give the gift, invite, accept/decline, change role, remove, leave, expenses. | `list`, `create`, `view`, `contribute`, `sendOut`, `giveGift`, `invite`, `accept`, `decline`, `changeRole`, `remove`, `leave`, `addExpense`, `payExpense` |
+| `RequestController.java` | Payment requests to a person or as an open QR code; review a request from its QR code or typed code, pay, decline, cancel; the QR pictures (ZXing). | `page`, `create`, `pay`, `decline`, `cancel`, `qrImage` |
+| `BusinessController.java` | Businesses and bills (owner side), opening a bill by code, paying it all, splitting it (start, join, choose items, pay my share, settle). | `page`, `create`, `createBill`, `findBill`, `viewBill`, `startGroupCollection`, `join`, `claim`, `payShare`, `pay` |
 
 ### Resource files
 
@@ -116,17 +116,17 @@ Lamma/
 |---|---|
 | `application.properties` | MySQL URL/user/password, port 8080, session tracking by cookie. |
 | `static/style.css` | All styling. Colour variables at the top, each written once as `light-dark(light value, dark value)` (`--primary`, `--hero`, ...); `<html data-theme="light/dark">` forces one side. Font sizes in `rem` so "Larger text" scales everything. Accessibility options in section 10; tablet/phone layout at the end. |
-| `static/app.js` | The only JavaScript: applies saved appearance/accessibility preferences (localStorage), opens/closes dialogs (`data-open`, `data-close`), reopens a dialog that came back with an error, checks the two PINs match (`data-same-as`), shows the business fields, asks before removing a card (`data-confirm`), disables a submit button after one click, shows toasts (`showToast`), and keeps the read/unread state of notifications (`setUpNotifications`). |
+| `static/app.js` | The only JavaScript: applies saved appearance/accessibility preferences (localStorage), opens/closes dialogs (`data-open`, `data-close`), reopens a dialog that came back with an error, checks the two PINs match (`data-same-as`), shows fields for one choice only (`data-show-if`: business fields, gift fields), asks before removing a card (`data-confirm`), disables a submit button after one click, shows toasts (`showToast`), and keeps the read/unread state of notifications (`setUpNotifications`). |
 | `templates/layout.html` | Shared fragments: `head`, `menu(page)` (sidebar with Home, Wallets, Requests, Settings, the round Open bill button and its dialog, the notification bell and its dialog, the toast area), `error` (red box), `form-token` (hidden token for money forms), `phone(number)` (shows XX XXX XXX), `history(rows)` (transaction list), and `icon-*` SVG icons. |
-| `templates/login.html` | Two views: Sign in → `POST /login`, or (`/login?view=register`) Create account with Personal/Business choice → `POST /register`. |
+| `templates/login.html` | Two views: Sign in → `POST /login`, or (`/login?view=register`) Create account with Personal / Personal + Business choice → `POST /register`. |
 | `templates/home.html` | Avatar header, balance card with Send money / Add money buttons, "waiting for you" notice, Your business (business accounts), recent activity, and the two dialogs: Send money → `POST /transfer`, Add money → `POST /topup`. |
 | `templates/settings.html` | Profile → `POST /settings/profile`, Phone number → `POST /settings/phone`, PIN → `POST /settings/pin`, link to Cards, link to Business (business accounts), Appearance and Accessibility (browser only), Sign out. |
 | `templates/cards.html` | Saved card pictures with Remove (unused cards) → `POST /cards/{id}/remove`; Add card tile opens the Add card dialog → `POST /cards`. |
-| `templates/shared-list.html` | Wallets page: invitations (accept/decline), my personal and business wallets, gifts for me (read only), shared wallet tiles, New shared wallet form → `POST /shared`. |
-| `templates/shared-wallet.html` | One wallet: balance card, Put money in, Take money out (owner/spender), Invite (owner), Members (role change/remove for owner), invited people, New expense, Expenses, History. |
-| `templates/requests.html` | Request money, Pay a QR code, "Sent to me" (Pay/Decline), "Sent by me". |
+| `templates/shared-list.html` | Wallets page: invitations (accept/decline), my personal and business wallets, gifts for me (read only), shared wallet tiles labelled general / gift / bill collection with their status, New shared wallet dialog (General or Gift) → `POST /shared`. |
+| `templates/shared-wallet.html` | One general or gift wallet (4.9): balance card with action buttons that open dialogs (Put money in, Take money out, New expense, Invite, Give the gift, as allowed), Members/Contributors, Expenses (general), History. |
+| `templates/requests.html` | Request money and Pay a QR code buttons (dialogs), the review card of one request (from a QR code), "Sent to me" (Pay by, Pay/Decline), "Sent by me" (Show QR, Cancel). |
 | `templates/business.html` | Business accounts only: my businesses, Issue bill, Register another business (opens `layout :: business-dialog`), bills table. |
-| `templates/bill.html` | Bill items with Claim forms, Pay it all, Start group collection, collection progress. |
+| `templates/bill.html` | The whole bill workflow (4.16): items; open → Pay the full bill / Split with others; collecting → Join, "You had" quantities, Your share, Pay the business, People in the split, Payments; paid → read only. |
 
 How a template gets its data: the controller does `model.addAttribute("wallets", db.queryForList(...))`, and the
 template does `th:each="w : ${wallets}"` and `th:text="${w.balance}"`. `w.balance` is the `balance` column
@@ -181,7 +181,7 @@ All of it is in `lamma_schema.sql`, in this order: drops → tables → triggers
 | `trg_business_wallet_type_ins` / `_upd` | A business must use a wallet of type 'business'. |
 | `trg_swm_keep_last_member` | A shared wallet cannot lose its last member. |
 | `trg_bill_item_keep_last` | A bill cannot lose its last item. |
-| `trg_bis_allocation_ins` / `_upd` | The claims on an item cannot add up to more than quantity × unit_price. |
+| `trg_bis_allocation_ins` / `_upd` | The claims on an item cannot add up to more than quantity × unit_price. Both count only the **other** users' claims (`_ins`: `AND user_id <> NEW.user_id`), because `INSERT ... ON DUPLICATE KEY UPDATE` fires the INSERT trigger even when it changes my existing row. An older database gets this fix from `fix_allocation_trigger.sql` (see README). |
 
 Triggers stop an action with `SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '...'`. That text is what the
 user sees in the red error box (through `ErrorHandler`).
@@ -275,29 +275,55 @@ digits only, `Bank.luhnValid`; expiry not in the past (`YearMonth`); brand from 
 - Remove: `POST /cards/{id}/remove` → `CardController.remove`: must be my card (`... WHERE card_id = ? AND user_id = ?`); a card used for a top-up (`SELECT COUNT(*) FROM transaction WHERE card_id = ?`) is **kept**, because `transaction.card_id` references it (FUNDED_BY, no ON DELETE rule) and removing it would break that history; otherwise the row is deleted. The page shows Remove only for unused cards (`times_used`).
 - Card nicknames are not possible yet: `payment_card` has no nickname column (see the Phase 2 report).
 
-### 4.8 Create a shared wallet
-`shared-list.html` → `POST /shared` → `SharedWalletController.create`: a gift recipient is only allowed for purpose
-'gift' (Java check; the database also has `chk_shared_wallet_gift`) → `CALL sp_create_shared_wallet(...)`.
-- Gift recipient: is not a member, so cannot open the wallet or move its money. The Wallets page shows them a read-only "Gifts for you" tile (name, balance, who started it): `SharedWalletController.list`, `... WHERE s.gift_recipient_id = ?`.
+### 4.8 Create a shared wallet (General or Gift)
+**Three kinds of shared wallet, no new column:** the kind is read from `shared_wallet.purpose` by `Bank.kindOf`:
+`'gift'` → gift wallet, `'bill_split'` → bill collection (made **only** by `Bank.startGroupCollection`, linked by
+`bill.shared_wallet_id`), anything else (`'general'`, and older `'household'`, `'trip'`, `'savings'` rows) → general.
+`Bank.checkWalletKind(walletId, "general", ...)` refuses an action in the wrong kind of wallet, or in a closed one.
+
+Wallets → "New shared wallet" opens `wallet-dialog` (`shared-list.html`): General or Gift; the Gift details (recipient
+phone, target) show only for Gift (`data-show-if`, `app.js`) → `POST /shared` → `SharedWalletController.create`:
+purpose must be `general` or `gift` (anything else, e.g. `bill_split`, is refused); a gift needs a recipient who is
+not me, a general wallet cannot have one (the database also has `chk_shared_wallet_gift`) →
+`CALL sp_create_shared_wallet(...)`. Errors → `walletError`, shown in the reopened dialog.
+- Gift recipient: is not a member, so cannot open the wallet or move its money. The Wallets page shows them a read-only "Gifts for you" tile (name, balance, who started it, collecting/given): `SharedWalletController.list`, `... WHERE s.gift_recipient_id = ?`.
 
 ### 4.9 View a shared wallet
 `GET /shared/{id}` → `SharedWalletController.view`: `bank.checkMember` (also returns my role → `myRole` in the
 template), wallet details, members, pending invitations, expenses, categories, history.
-The template shows or hides forms by role, e.g. `th:if="${myRole == 'owner'}"` on the Invite form.
+A **bill collection** redirects to its bill page (`/bills/{bill_id}`, 4.16): one page per bill.
+`shared-wallet.html` is one template for general and gift wallets; `kind` and `myRole` decide what is shown:
+
+| | General | Gift |
+|---|---|---|
+| Buttons (each opens a dialog) | Put money in, Take money out (owner/spender), New expense, Invite (owner) | Put money in, Invite (owner), Give the gift (owner) |
+| Sections | Members (roles), Expenses, History | Contributors, History; recipient, target progress |
+| Server checks (`checkWalletKind`) | `sendOut`, `addExpense`, `payExpense`, `changeRole`: general only | `giveGift`: gift only |
+
+A closed wallet (gift given, bill paid: `wallet.status = 'closed'`) shows its history and no buttons.
 
 ### 4.10 Put money in (contribute)
-`shared-wallet.html` "Put money in" → `POST /shared/{id}/contribute` → `SharedWalletController.contribute`:
-`checkMember` → `bank.transfer(myWallet, sharedWallet, amount, "transfer", null)`.
+"Put money in" → `POST /shared/{id}/contribute` → `SharedWalletController.contribute`:
+`checkMember`, `checkWalletKind(id, "general", "gift")` (a bill collection only takes "Pay my share", 4.16) →
+`bank.transfer(myWallet, sharedWallet, amount, "transfer", null)`.
 
-### 4.11 Take money out (owner/spender)
+### 4.11 Take money out (owner/spender, general wallets only)
 "Take money out" → `POST /shared/{id}/send` → `SharedWalletController.sendOut`:
-`bank.checkRole(userId, id, Rules.ROLES_THAT_CAN_SPEND)` → target = my wallet if phone is empty, else that person's →
-`bank.transfer(sharedWallet, target, amount, "transfer", null)`.
+`bank.checkRole(userId, id, Rules.ROLES_THAT_CAN_SPEND)`, `checkWalletKind(id, "general")` → target = my wallet if
+phone is empty, else that person's → `bank.transfer(sharedWallet, target, amount, "transfer", null)`.
+Gift money leaves only through Give the gift; bill money only through paying the bill.
+
+### 4.11b Give the gift (gift wallets, organiser)
+"Give the gift" → `POST /shared/{id}/give` → `SharedWalletController.giveGift`: owner only, `checkWalletKind(id, "gift")`
+→ `Bank.completeGift` (`@Transactional`): lock the wallet row, `transfer(gift wallet, recipient's personal wallet,
+whole balance, "transfer", null)`, `UPDATE wallet SET status = 'closed'`. The recipient gets the "Money received"
+notification. Completion status = `wallet.status` (no new column).
 
 ### 4.12 Invite, accept, decline
-- Invite: "Invite someone" → `POST /shared/{id}/invite` → `SharedWalletController.invite`: `checkRole(..., ROLES_THAT_CAN_MANAGE_MEMBERS)`, role must be in `Rules.ROLES_THAT_CAN_BE_GIVEN`, person exists, not already a member or invited → `INSERT INTO shared_wallet_invitation`.
+- Invite: "Invite" → `POST /shared/{id}/invite` → `SharedWalletController.invite`: `checkRole(..., ROLES_THAT_CAN_MANAGE_MEMBERS)`, role must be in `Rules.ROLES_THAT_CAN_BE_GIVEN` (gift wallets and bill collections: contributor only), person exists, is not the gift recipient, not already a member or invited → `INSERT INTO shared_wallet_invitation`.
 - Accept: `shared-list.html` → `POST /invitations/{id}/accept` → `Bank.acceptInvitation` (`@Transactional`): lock the invitation row (`FOR UPDATE`), check it is pending, mark accepted, `INSERT INTO shared_wallet_member` with the offered role.
 - Decline: `POST /invitations/{id}/decline` → `SharedWalletController.decline`: one `UPDATE ... SET status = 'declined'` limited to my own pending invitation.
+- QR: the owner sees a "QR" button next to each pending invitation (link `/shared?invitation={id}`). It opens the Wallets page, where only the invited person sees Accept / Decline; nothing is accepted by opening it.
 
 ### 4.13 Change role, remove, leave
 - `POST /shared/{id}/members/{memberId}/role` → `changeRole`: owner only; role must be in `ROLES_THAT_CAN_BE_GIVEN`; `UPDATE ... WHERE ... AND member_role <> 'owner'` (the owner's role can never change).
@@ -305,13 +331,16 @@ The template shows or hides forms by role, e.g. `th:if="${myRole == 'owner'}"` o
 - `POST /shared/{id}/leave` → `leave`: the owner cannot leave; others delete their own membership.
 
 ### 4.14 Expenses
-- Add: "New expense" → `POST /shared/{id}/expenses` → `SharedWalletController.addExpense` → `Bank.addExpense`: insert `expense` (split_method 'equal'); read members; `share = amount / members` rounded **up** to cents; one `payment_request` per member except me, destination = the shared wallet.
+- Add: "New expense" → `POST /shared/{id}/expenses` → `SharedWalletController.addExpense` → `Bank.addExpense`: insert `expense`; read members; one `payment_request` per member except me, destination = the shared wallet. Split "Equally" (`split_method 'equal'`): `share = amount / members` rounded **up** to cents. Split "Custom amount for each member" (`'exact'`): the dialog shows one amount per other member (`shareUser` / `shareAmount`); 0 = no request, negative refused, the shares cannot add up to more than the expense (the whole expense is rolled back), amounts for non-members are ignored; the rest is my part.
+- Reimburse: each member pays their share request into the wallet (4.15). Cancel: the person who added it can cancel an unpaid share request ("Sent by me" → Cancel). The `expense` table has no status column, so an expense itself cannot be edited or cancelled.
 - Pay: "Pay from wallet" → `POST /shared/{id}/expenses/{expenseId}/pay` → `checkRole(..., ROLES_THAT_CAN_SPEND)` → `Bank.payExpense`: lock the expense row, refuse if already paid, `transfer(sharedWallet, null, total, "expense_payment", category)` (money leaves Lamma), store `transaction_id` and `confirmed_at`.
 
 ### 4.15 Payment requests and QR codes
-- Create: `requests.html` → `POST /requests` → `RequestController.create`. Phone given → request to that person. Phone empty → open QR request: `qr_type 'dynamic'`, `qr_token = randomCode(Rules.QR_CODE_LENGTH)`, `expires_at = NOW() + INTERVAL ? HOUR` (`Rules.QR_REQUEST_VALID_HOURS`).
+- Create: Requests → "Request money" opens `request-dialog` → `POST /requests` → `RequestController.create` (errors → `requestError`, in the dialog). Phone given → request to that person. Phone empty → open QR request: `qr_type 'dynamic'`, `qr_token = randomCode(Rules.QR_CODE_LENGTH)`, `expires_at` = now + `Rules.QR_REQUEST_VALID_HOURS`. Optional "Pay by" date → `expires_at` = that day 23:59:59 (not in the past); the "Pay by" column shows it. An unpaid request is not a transaction: only paying it creates one (`request_payment`).
 - Pay: `POST /requests/{id}/pay` → `Bank.payRequest`: expire old ones, lock the request (`FOR UPDATE`), must be pending, must be for me (or open), `transfer(..., "request_payment", ...)` to the destination wallet, then status 'paid' with `transaction_id`.
-- Pay by code: `POST /requests/pay-code` → `RequestController.payByCode` → finds `request_id` by `qr_token` → `Bank.payRequest`. Paying your own QR fails on `chk_pr_not_self`.
+- QR codes: "Show QR" in "Sent by me" opens `qr-show` (one dialog in `layout.html`, filled by `app.js` from the button's `data-qr-link` / `data-qr-code`). The picture is `GET /qr?text=link` → `RequestController.qrImage` (ZXing `QRCodeWriter` → PNG); nothing is stored. Open request → `/requests?code={qr_token}`; request to a person → `/requests?review={request_id}`. The same dialog shows bill QR codes (4.16) and invitation QR codes (4.12).
+- Review first: `GET /requests?code=...` (also "Pay a QR code", where you type the code) or `?review=...` → `RequestController.page` shows that one request (from, amount, status, pay-by) with a Pay button (`data-confirm`, `formToken`) → `POST /requests/{id}/pay`. Opening the link pays nothing. `?code=` finds only open requests (or one I already paid); `?review=` only one sent to me or by me ("This request is not for you"). The requester sees no Pay button, and `Bank.payRequest` refuses "You cannot pay your own request". Signed out? `WebConfig` remembers the link and `AccountController.login` returns to it after signing in.
+- Cancel: "Sent by me" → Cancel → `POST /requests/{id}/cancel` → one `UPDATE ... status = 'cancelled'` limited to my own pending request.
 - Decline: `POST /requests/{id}/decline` → one `UPDATE` limited to my own pending request.
 - Expiry: `Bank.expireOldRequests` runs at the start of `RequestController.page`, `AccountController.home` and `Bank.payRequest`.
 
@@ -319,10 +348,19 @@ The template shows or hides forms by role, e.g. `th:if="${myRole == 'owner'}"` o
 - Who: managing (the page, issuing bills) is for owners only: `BusinessController.page` calls `Bank.checkBusinessAccount`, `createBill` checks `owner_user_id = ?` for that business. Registering a business is open to every signed-in user.
 - Register a business: on Create account (Personal + Business), or later from Settings → Register a business (or My businesses → Register another business). Both open the same dialog (`layout :: business-dialog`, errors → `businessError`) → `POST /business` → `BusinessController.create` (owner = the session's `userId`; no new user or personal wallet) → `Bank.createBusiness` (`@Transactional`, both inserts or none): `INSERT INTO wallet (..., 'business')`, `LAST_INSERT_ID()`, `INSERT INTO business (..., 'active')`.
 - Issue bill: `POST /business/{id}/bills` → `BusinessController.createBill` (checks I own the business and it is `active`) → `Bank.createBill`: parses lines `name, quantity, price`, totals them, inserts `bill` with `randomCode(Rules.BILL_CODE_LENGTH)`, then each `bill_item`.
-- Open bill: round receipt button at the bottom of the menu → `bill-dialog` (in `layout.html`) → `GET /bill?code=...` → `BusinessController.findBill` → redirect to `/bills/{id}` → `viewBill` (items with `SUM` of claims and `GROUP_CONCAT` of who claimed). A wrong code comes back as `billError` and the dialog opens again on the same page.
-- Claim: `POST /bills/{id}/claim` → `BusinessController.claim`: the item must be on **this** bill (`SELECT bl.status FROM bill_item i JOIN bill bl ON bl.bill_id = i.bill_id WHERE i.item_id = ? AND i.bill_id = ?`), the bill must be open, the amount > 0 with at most 2 decimals; `INSERT ... ON DUPLICATE KEY UPDATE` (claiming again changes my amount). Over-claiming is blocked by trigger `trg_bis_allocation_ins/upd`.
-- Group collection: `POST /bills/{id}/collect` → `Bank.startGroupCollection`: lock bill, must be open, create a shared wallet (purpose `bill_split`) with me as owner, add every other claimer as contributor (`INSERT ... SELECT DISTINCT`), set bill to 'collecting'. It does not `CALL sp_create_shared_wallet`: that procedure COMMITs on its own, which would end this transaction half way.
-- Pay: `POST /bills/{id}/pay` → `Bank.payBill`: lock bill; only `open` or `collecting` bills can be paid (`paid` and `cancelled` are refused before any UPDATE, so nothing changes); if collecting, pay from the group wallet (only `ROLES_THAT_CAN_SPEND`), else from my wallet; `transfer(..., "bill_payment", ...)` to the business wallet; status 'paid'.
+- Bill QR: "QR" in the bills table (My businesses) and "Show QR" on the bill page → link `/bill?code={bill_code}`; it only opens the bill (review, then Pay or Join).
+- Open bill: round receipt button at the bottom of the menu → `bill-dialog` (in `layout.html`) → `GET /bill?code=...` → `BusinessController.findBill` → redirect to `/bills/{id}` → `viewBill`. A wrong code comes back as `billError` and the dialog opens again on the same page.
+- `bill.html` is the whole bill workflow, by `bill.status`: **open** → items, total, "Pay the full bill" and "Split with others"; **collecting** → the split; **paid** → read only (paid date, people, payments).
+
+**Pay the full bill:** `POST /bills/{id}/pay` (the button shows the amount; `data-confirm` asks first) → `Bank.payBill`: lock the bill (`FOR UPDATE`); only `open`/`collecting` can be paid (`paid`, `cancelled` refused before any UPDATE); `transfer(myWallet, business wallet, total, "bill_payment")` ("Not enough balance" rolls back); `UPDATE bill SET status = 'paid', transaction_id, paid_at`. Paying again → "This bill is paid and cannot be paid".
+
+**Split the bill** (tables: `bill`, `bill_item`, `bill_item_selection`, `shared_wallet` (purpose `bill_split`), `shared_wallet_member`, `transaction`):
+1. Start: "Start splitting" → `POST /bills/{id}/collect` → `Bank.startGroupCollection`: lock the bill, must be `open` (so a bill never gets two collection wallets; `uq_bill_shared_wallet` too), `INSERT wallet ('shared')`, `INSERT shared_wallet (purpose 'bill_split')`, me as `owner` in `shared_wallet_member`, `UPDATE bill SET status = 'collecting', shared_wallet_id = ?`. (Not `CALL sp_create_shared_wallet`: it COMMITs on its own.)
+2. Join: others open the bill by code → "Join the split" → `POST /bills/{id}/join` → `BusinessController.join`: bill must be collecting → `INSERT IGNORE INTO shared_wallet_member` (contributor). Or the starter uses "Invite" (`POST /shared/{wallet}/invite`, accepted on the Wallets page).
+3. Choose items: each row has "You had [n] Save" → `POST /bills/{id}/claim` (itemId, quantity) → `Bank.claimItem` (`@Transactional`): the item must be on **this** bill and the bill `collecting` (`... FROM bill_item i JOIN bill bl ... WHERE i.item_id = ? AND i.bill_id = ? FOR UPDATE`, which also makes two people choosing the same item wait for each other), I must be a member, quantity ≥ 0; **the server calculates** `allocated_amount = quantity × unit_price` (quantity 0 deletes my row); others' choices + mine ≤ quantity × price ("Not enough Burger left: 0 not chosen yet"; triggers `trg_bis_allocation_ins/upd` also check it); `INSERT ... ON DUPLICATE KEY UPDATE`. After paying, my items cannot cost less than what I paid. The schema stores the amount, not the quantity, so the page shows quantity = `allocated_amount / unit_price`.
+4. Pay my share: "Pay my share: $X" → `POST /bills/{id}/share` → `Bank.payBillShare`: lock the bill, must be collecting, I must be a member; owed = `Bank.billOwed` (`SUM(allocated_amount)` of my choices on this bill); paid = `Bank.billPaid` (`SUM(amount)` of my completed transactions into the collection wallet); due = owed − paid > 0 → `transfer(myWallet, collection wallet, due, "transfer")`. Nobody types an amount. Owed and paid are **derived** (no payment-status column): "People in the split" shows items cost, paid and *no items yet / not paid / partly paid / paid*.
+5. Settle: shown to the owner (or a spender) once everything is collected → `POST /bills/{id}/pay` → `Bank.payBill` (collecting): `checkRole(ROLES_THAT_CAN_SPEND)`, collected (= collection wallet balance) must be ≥ total ("Collected $51.00 of $56.00: $5.00 is still missing"), `transfer(collection wallet, business wallet, total, "bill_payment")`, bill `paid`, collection wallet `closed`. The business is credited once (the bill row is locked and must still be collecting). The collection stays on the Wallets page (tile "bill collection", "Bill paid") as history.
+- In a bill collection, `contribute`, `sendOut`, `addExpense` are refused by `checkWalletKind` (a direct POST gives "This cannot be done in a bill wallet"). There is no cancel or refund of a split in the schema/app.
 
 ### 4.18 Activity, notifications and toasts (three different things)
 - **Activity** (Home → Recent activity, shared wallet History): real money movements, the rows of `transaction` through the view `v_wallet_activity`. No read/unread.
@@ -362,14 +400,15 @@ Any exception → `ErrorHandler.handle` → `redirect:` + Referer with flash att
 | `Bank.lastInsertId` | `SELECT LAST_INSERT_ID()` | Id generated by the previous INSERT on the same connection. |
 | `Bank.payRequest` and others | `SELECT * FROM payment_request WHERE request_id = ? FOR UPDATE` | Lock the row until commit so two payments of the same request cannot both pass the "pending" check. |
 | `Bank.expireOldRequests` | `UPDATE payment_request SET status = 'expired' WHERE status = 'pending' AND expires_at < NOW()` | Expire QR requests. |
-| `Bank.startGroupCollection` | `INSERT INTO shared_wallet_member (user_id, shared_wallet_id) SELECT DISTINCT s.user_id, ? FROM bill_item_selection s JOIN bill_item i ... WHERE i.bill_id = ? AND s.user_id <> ?` | Add all claimers of a bill as members in one statement (role defaults to contributor). |
+| `Bank.billPaid` | `SELECT COALESCE(SUM(t.amount), 0) FROM transaction t JOIN wallet w ON w.wallet_id = t.sender_wallet_id WHERE w.personal_user_id = ? AND t.receiver_wallet_id = ? AND t.status = 'completed'` | What I paid into a bill collection (derived, no payment-status column). |
 | `AccountController.login` | `SELECT COUNT(*) FROM user WHERE user_id = ? AND pin_hash = SHA2(CONCAT(phone, ?), 256)` | PIN check without ever storing the PIN. |
 | `AccountController.login` | `UPDATE user SET failed_pin_attempts = 0, locked_until = NOW() + INTERVAL ? MINUTE WHERE user_id = ?` | Lock the account. |
 | `AccountController.home` | `SELECT * FROM v_wallet_activity WHERE wallet_id = ? ORDER BY created_at DESC LIMIT ?` | Recent history. |
-| `SharedWalletController.list` | 3-table join `shared_wallet_member` → `shared_wallet` → `wallet` | My shared wallets with my role. |
+| `SharedWalletController.list` | join `shared_wallet_member` → `shared_wallet` → `wallet`, `LEFT JOIN user` (gift recipient), `LEFT JOIN bill` (bill collections), `CASE s.purpose WHEN 'gift' THEN 'gift' WHEN 'bill_split' THEN 'bill' ELSE 'general' END AS kind` | My shared wallets with role, kind and status. |
 | `SharedWalletController.view` | `SELECT w.*, s.*, CONCAT(g.first_name, ' ', g.last_name) AS gift_for FROM wallet w JOIN shared_wallet s ... LEFT JOIN user g ...` | Wallet + subtype + gift recipient name (LEFT JOIN because most wallets have none). |
-| `BusinessController.viewBill` | `SELECT i.*, i.quantity * i.unit_price AS line_total, COALESCE(SUM(s.allocated_amount), 0) AS claimed, GROUP_CONCAT(u.first_name, ' (', s.allocated_amount, ')' SEPARATOR ', ') AS claimed_by FROM bill_item i LEFT JOIN bill_item_selection s ... LEFT JOIN user u ... GROUP BY i.item_id` | Items with how much is claimed and by whom. |
-| `BusinessController.claim` | `INSERT INTO bill_item_selection ... ON DUPLICATE KEY UPDATE allocated_amount = ?` | Insert or replace my claim (PK is user_id + item_id). |
+| `BusinessController.viewBill` | `SELECT i.*, ..., SUM(CASE WHEN s.user_id = ? THEN s.allocated_amount END) AS my_amount, ... / NULLIF(i.unit_price, 0) AS my_qty, GROUP_CONCAT(u.first_name, ' ×', ...) AS chosen_by FROM bill_item i LEFT JOIN bill_item_selection s ... LEFT JOIN user u ... GROUP BY i.item_id` | Items with my quantity, what is still free and who chose what (`CASE` inside `SUM` = conditional sum). |
+| `BusinessController.viewBill` | members of the collection wallet with two correlated subqueries: `owed` (sum of their selections) and `paid` (sum of their transactions into the wallet) | "People in the split" table. |
+| `Bank.claimItem` | `INSERT INTO bill_item_selection ... ON DUPLICATE KEY UPDATE allocated_amount = ?` | Insert or replace my choice (PK is user_id + item_id); amount = quantity × unit_price, calculated on the server. |
 | `RequestController.create` | `INSERT ... qr_token, expires_at) VALUES (..., NOW() + INTERVAL ? HOUR)` | Open QR request. |
 | `v_wallet_activity` | two `SELECT`s joined with `UNION ALL` | Sender rows (negative) + receiver rows (positive). |
 
@@ -392,8 +431,10 @@ Any exception → `ErrorHandler.handle` → `redirect:` + Referer with flash att
 | Amount must be > 0 | `Bank.transfer` (Java) and `chk_transaction_amount` (DB) |
 | No overdraft | `balance >= ?` in `Bank.transfer` and `chk_wallet_balance` (DB) |
 | Expense split (equal, rounded up) | `Bank.addExpense` (`RoundingMode.UP`) |
-| Only open bills can be claimed/split | `BusinessController.claim`, `Bank.startGroupCollection` |
-| Claims ≤ item total | triggers `trg_bis_allocation_ins/upd` |
+| Only open bills can be split; items are chosen only while collecting, by members | `Bank.startGroupCollection`, `Bank.claimItem` |
+| Claims ≤ item total | `Bank.claimItem` (Java check) and triggers `trg_bis_allocation_ins/upd` |
+| What each kind of shared wallet allows | `Bank.checkWalletKind` calls in `SharedWalletController` |
+| Shared wallet types that can be created | `SharedWalletController.create` (+ the radio buttons in `shared-list.html`) |
 | Gift recipient only for gift wallets | `SharedWalletController.create` and `chk_shared_wallet_gift` |
 | Length of generated codes | `Rules.TRANSACTION_REFERENCE_LENGTH`, `QR_CODE_LENGTH`, `BILL_CODE_LENGTH` |
 | Rows on Home | `Rules.HOME_HISTORY_ROWS` |
@@ -441,7 +482,7 @@ Example: request creation time in `requests.html` → `<td th:text="${#temporals
   - `db.queryForList(sql, args)` → `List<Map<String, Object>>`, one map per row.
   - `db.queryForMap(sql, args)` → exactly one row (throws if 0 or more than 1).
   - `db.queryForObject(sql, Long.class, args)` → one value (e.g. `COUNT(*)`, `LAST_INSERT_ID()`).
-  - `db.queryForList(sql, Long.class, args)` → a list of single values (e.g. `checkMember`, `payByCode`).
+  - `db.queryForList(sql, Long.class, args)` → a list of single values (e.g. `checkMember`).
 - Java types you get back: `INT UNSIGNED` → `Long`, `DECIMAL` → `BigDecimal`, `DATETIME` → `LocalDateTime`, `ENUM`/`VARCHAR` → `String`, `TINYINT UNSIGNED` → `Integer`/`Short` (that is why `login` uses `((Number) ...).intValue()`).
 - Money is always `BigDecimal`, never `double`, so 0.1 + 0.2 is exactly 0.30.
 
@@ -495,9 +536,9 @@ phone number that does not exist. Even numbers in `INTERVAL ? MINUTE` and `LIMIT
 16. **What is `LAST_INSERT_ID()` and why is it safe?** The auto-increment id from the last INSERT on this connection; inside `@Transactional` all statements share one connection.
 17. **What does `v_wallet_activity` return?** One row per wallet per transaction; negative for the sender, positive for the receiver; `other_side` names the other party.
 18. **How does a QR request expire?** `expires_at` is set at creation; `Bank.expireOldRequests` marks pending ones past `expires_at` as 'expired' whenever requests are loaded or paid.
-19. **Why can't you pay your own QR code?** `chk_pr_not_self` (`payer_id <> requester_id`) fails when `payRequest` sets `payer_id` to you.
-20. **How is a bill split with friends?** `Bank.startGroupCollection` creates a `bill_split` shared wallet, adds the claimers, sets the bill to 'collecting'; members contribute; `payBill` pays from that wallet.
-21. **What prevents claiming more than an item costs?** Triggers `trg_bis_allocation_ins` / `_upd`.
+19. **Why can't you pay your own QR code?** `Bank.payRequest` refuses it ("You cannot pay your own request"), and underneath `chk_pr_not_self` (`payer_id <> requester_id`) would fail. Opening a QR link never pays: it shows the request with a Pay button.
+20. **How is a bill split with friends?** `Bank.startGroupCollection` creates a `bill_split` shared wallet and sets the bill to 'collecting'; others join (`BusinessController.join`) or are invited; each chooses quantities (`Bank.claimItem`, amount = quantity × unit price on the server); each pays owed − paid (`Bank.payBillShare`); the owner settles with `Bank.payBill` once the total is collected, and the wallet closes.
+21. **What prevents claiming more than an item has?** The check in `Bank.claimItem` (others' choices + mine ≤ quantity × price, with the item row locked `FOR UPDATE`) and, underneath, the triggers `trg_bis_allocation_ins` / `_upd`.
 22. **How are errors shown to the user?** `ErrorHandler.handle` → flash attribute `error` → `layout :: error` fragment on every page.
 23. **What is stored about cards?** Brand, last four digits, holder name, expiry. Never the full number (`CardController.add`).
 24. **What is the Luhn check?** `Bank.luhnValid`: from the right, double every second digit (subtract 9 if > 9); the sum must be a multiple of 10.
@@ -799,7 +840,7 @@ Use a second browser (or a private window) for the second user, so both stay sig
 | 1 | Ahmad (0790000001 / 123456) | Cards → add "Ahmad Saleh", `4242 4242 4242 4242`, expiry 2029-05 | Visa •••• 4242 shown |
 | 2 | Ahmad | Home → Add money 100, source Visa •••• 4242 | Ahmad $100.00 |
 | 3 | Ahmad | Send money to 0790000002, 15, category Shopping | Ahmad $85.00, Lina $15.00 |
-| 4 | Ahmad | Wallets → New shared wallet "Apartment", Household, "Rent and bills", target 600 | Ahmad is owner |
+| 4 | Ahmad | Wallets → New shared wallet → General, "Apartment", "Rent and bills" | Ahmad is owner |
 | 5 | Ahmad | Apartment → Invite 0790000002 as Spender, 0790000003 as Contributor | Both listed as "invited" |
 | 6 | Lina (0790000002) | Home shows "1 invitation(s) waiting"; Wallets → Accept | Lina is spender |
 | 7 | Omar (0790000003) | Wallets → Accept; Home → Add money 50 (Cash) | Omar $50.00 |
@@ -807,16 +848,16 @@ Use a second browser (or a private window) for the second user, so both stay sig
 | 9 | Ahmad | New expense "Electricity", 45, Transport/Bills, Monthly, a date | Lina and Omar each get a request of $15.00 |
 | 10 | Lina, Omar | Requests → Pay | Lina $0.00, Omar $35.00, Apartment $90.00 |
 | 11 | Lina (spender) | Apartment → Expenses → Pay from wallet | Apartment $45.00, expense "paid" |
-| 12 | Omar (contributor) | Apartment: no "Take money out" form | Roles enforced (a forced POST gives "Only owner or spender members can do this") |
+| 12 | Omar (contributor) | Apartment: no "Take money out" button | Roles enforced (a forced POST gives "Only owner or spender members can do this") |
 | 13 | Omar | Requests → Request money, phone empty, 5, "Coffee" | QR code shown in "Sent by me" |
-| 14 | Ahmad | Requests → Pay a QR code with Omar's code | Ahmad $20.00, Omar $40.00 |
-| 15 | Ahmad | Business → New business "Blue Cafe", "Blue Cafe LLC", Restaurant; Issue bill `Burger, 2, 4.50` / `Juice, 2, 2.00` | Bill total $13.00, code shown |
-| 16 | Lina | Open bill (round receipt button in the menu) with the code; Claim Burger 4.50 and Juice 2.00 | |
-| 17 | Omar | Open the bill; Claim Burger 4.50 and Juice 2.00 | Items fully claimed |
-| 18 | Lina | Start group collection | New wallet "Bill <code>": Lina owner, Omar contributor |
-| 19 | Lina | Home → Add money 20 (Cash); bill wallet → Put money in 6.50 | |
-| 20 | Omar | Bill wallet → Put money in 6.50 | Collected $13.00 |
-| 21 | Lina | Bill page → Pay the bill from the shared wallet | Bill paid; Blue Cafe $13.00 |
+| 14 | Ahmad | Requests → Pay a QR code with Omar's code → check the request → Pay | Ahmad $20.00, Omar $40.00 |
+| 15 | Ahmad | Settings → Register a business "Blue Cafe", "Blue Cafe LLC", Restaurant; Issue bill `Burger, 2, 4.50` / `Juice, 2, 2.00` | Bill total $13.00, code shown |
+| 16 | Lina | Open bill (round receipt button in the menu) with the code → Split with others → Start splitting | Bill "collecting"; wallet "Bill <code>", Lina owner |
+| 17 | Omar | Open the bill → Join the split | Omar contributor |
+| 18 | Lina, Omar | You had: Burger 1, Juice 1 (Save each) | Each owes $6.50; a third Burger is refused |
+| 19 | Lina | Home → Add money 20 (Cash); bill → Pay my share: $6.50 | |
+| 20 | Omar | Bill → Pay my share: $6.50 | Collected $13.00, both "paid" |
+| 21 | Lina | Bill → Pay $13.00 to Blue Cafe | Bill paid; Blue Cafe $13.00; collection closed |
 | 22 | Ahmad | Send money 1000 to Lina | "Not enough balance" (rollback) |
 
 Final balances: Ahmad $20.00, Lina $13.50, Omar $33.50, Apartment $45.00, Blue Cafe $13.00, bill wallet $0.00.

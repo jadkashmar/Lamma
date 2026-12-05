@@ -43,6 +43,14 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('click', event => {
         const opener = event.target.closest('[data-open]');
         if (opener) {
+            if (opener.dataset.qrLink) {   // a "QR code" button: fill the QR dialog (layout.html, qr-show) first
+                const link = location.origin + opener.dataset.qrLink;
+                const dialog = document.getElementById('qr-show');
+                dialog.querySelector('img').src = '/qr?text=' + encodeURIComponent(link);
+                dialog.querySelector('[data-qr-code]').textContent = opener.dataset.qrCode;
+                dialog.querySelector('[data-qr-link]').textContent = link;
+                dialog.querySelector('[data-qr-link]').href = link;
+            }
             document.getElementById(opener.dataset.open).showModal();
         }
         const closer = event.target.closest('[data-close]');
@@ -78,20 +86,60 @@ document.addEventListener('DOMContentLoaded', () => {
         confirm.addEventListener('input', check);
     });
 
-    // Create account: show the business fields (and "Owner details") only for Personal + Business.
-    // A disabled fieldset is not required and is not sent with the form.
-    const registerForm = document.getElementById('register-form');
-    if (registerForm) {
-        const businessFields = registerForm.querySelector('.business-fields');
-        const showBusinessFields = () => {
-            const business = registerForm.elements.accountType.value === 'business';
-            businessFields.hidden = !business;
-            businessFields.disabled = !business;
-            registerForm.querySelector('.owner-heading').hidden = !business;
+    // <fieldset data-show-if="purpose=gift">: shown only while the form's "purpose" choice is "gift"
+    // (Create account: business fields for Personal + Business; New shared wallet: gift fields for Gift).
+    // A hidden fieldset is also disabled: its fields are then not required and not sent with the form.
+    document.querySelectorAll('[data-show-if]').forEach(part => {
+        const [name, value] = part.dataset.showIf.split('=');
+        const form = part.closest('form');
+        const update = () => {
+            const show = form.elements[name].value === value;
+            part.hidden = !show;
+            if ('disabled' in part) {
+                part.disabled = !show;
+            }
         };
-        registerForm.addEventListener('change', showBusinessFields);
-        showBusinessFields();
-    }
+        form.addEventListener('change', update);
+        update();
+    });
+
+    // <form data-bill-items> (Issue bill, business.html): item rows with Add item / remove and a live total.
+    // The server is unchanged: on submit the rows are written into the hidden "items" field as
+    // "name, quantity, price" lines, exactly what the old textarea sent (Bank.createBill checks and totals it again).
+    document.querySelectorAll('form[data-bill-items]').forEach(form => {
+        const rows = form.querySelector('.bill-rows');
+        const emptyRow = rows.firstElementChild.cloneNode(true);
+        // Edit bill starts with the bill's items: a new row starts empty (quantity 1), not as a copy of the first item
+        emptyRow.querySelectorAll('input').forEach(input =>
+            input.setAttribute('value', input.dataset.field === 'quantity' ? '1' : ''));
+        const field = (row, name) => row.querySelector(`[data-field="${name}"]`).value.trim();
+        const updateTotal = () => {
+            let cents = 0;
+            rows.querySelectorAll('.bill-row').forEach(row => {
+                cents += (parseInt(field(row, 'quantity')) || 0) * Math.round((parseFloat(field(row, 'price')) || 0) * 100);
+            });
+            form.querySelector('[data-bill-total]').textContent = '$' + (cents / 100).toFixed(2);
+        };
+        updateTotal();   // Edit bill: the total of the items already there
+        form.addEventListener('input', updateTotal);
+        form.addEventListener('click', event => {
+            if (event.target.closest('[data-add-row]')) {
+                const row = emptyRow.cloneNode(true);
+                rows.append(row);
+                row.querySelector('input').focus();
+            }
+            const remove = event.target.closest('[data-remove-row]');
+            if (remove && rows.children.length > 1) {   // a bill keeps at least one item
+                remove.closest('.bill-row').remove();
+            }
+            updateTotal();
+        });
+        form.addEventListener('submit', () => {
+            form.elements.items.value = [...rows.querySelectorAll('.bill-row')]
+                .map(row => [field(row, 'name'), field(row, 'quantity'), field(row, 'price')].join(', '))
+                .join('\n');
+        });
+    });
 
     // <form data-confirm="Remove this card?">: ask before sending.
     // No double submit: after a form is sent, its submit button is disabled

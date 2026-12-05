@@ -30,6 +30,10 @@ public class WebConfig implements WebMvcConfigurer {
             public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
                 HttpSession session = request.getSession();
                 if (session.getAttribute("userId") == null) {
+                    // a QR link (e.g. /requests?code=...) opened before signing in: show that page after signing in
+                    if (request.getMethod().equals("GET") && request.getQueryString() != null) {
+                        session.setAttribute("afterLogin", request.getRequestURI() + "?" + request.getQueryString());
+                    }
                     response.sendRedirect("/login");
                     return false;
                 }
@@ -58,6 +62,8 @@ public class WebConfig implements WebMvcConfigurer {
                     page.addObject("notifications", bank.notifications(
                             (Long) session.getAttribute("userId"), (Long) session.getAttribute("walletId")));
                     page.addObject("myUserId", session.getAttribute("userId"));
+                    // the menu shows "My businesses" only to someone who owns a business
+                    page.addObject("ownsBusiness", bank.isBusinessAccount((Long) session.getAttribute("userId")));
                 }
             }
         }).excludePathPatterns("/login", "/register", "/style.css", "/app.js", "/error");

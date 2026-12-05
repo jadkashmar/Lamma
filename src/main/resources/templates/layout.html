@@ -32,24 +32,23 @@
             <svg th:replace="~{layout :: icon-wallet}"></svg>Wallets</a>
         <a href="/requests" th:classappend="${page == 'requests'} ? 'active'" th:attr="aria-current=${page == 'requests'} ? 'page'">
             <svg th:replace="~{layout :: icon-cash}"></svg>Requests</a>
+        <!-- only for business owners (WebConfig: ownsBusiness = Bank.isBusinessAccount); /business checks it again -->
+        <a href="/business" th:if="${ownsBusiness}" th:classappend="${page == 'business'} ? 'active'" th:attr="aria-current=${page == 'business'} ? 'page'">
+            <svg th:replace="~{layout :: icon-business}"></svg>My businesses</a>
         <a href="/settings" th:classappend="${page == 'settings'} ? 'active'" th:attr="aria-current=${page == 'settings'} ? 'page'">
             <svg th:replace="~{layout :: icon-settings}"></svg>Settings</a>
     </nav>
 
     <div class="sidebar-footer">
-        <!-- Round "Open bill" button: opens the dialog below (data-open, see app.js) -->
-        <button type="button" class="round-button" data-open="bill-dialog" aria-label="Open bill" title="Open bill">
-            <svg th:replace="~{layout :: icon-receipt}"></svg>
-        </button>
         <a href="/logout" class="logout"><svg th:replace="~{layout :: icon-logout}"></svg><span>Sign out</span></a>
     </div>
 
-    <!-- Open bill dialog -> GET /bill?code=... -> BusinessController.findBill -> /bills/{id}.
+    <!-- Pay bill dialog (opened by "Pay bill" on Home) -> GET /bill?code=... -> BusinessController.findBill -> /bills/{id}.
          If the code is wrong, the page comes back with billError and the dialog opens again. -->
     <dialog id="bill-dialog" aria-labelledby="bill-dialog-title">
         <form action="/bill" method="get" class="stack">
             <div class="dialog-header">
-                <h2 id="bill-dialog-title">Open a bill</h2>
+                <h2 id="bill-dialog-title">Pay a bill</h2>
                 <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
             </div>
             <p class="error" role="alert" tabindex="-1" th:if="${billError}" th:text="${billError}"></p>
@@ -57,12 +56,25 @@
                 <input name="code" required maxlength="6" autofocus pattern="[A-Za-z0-9]{6}" autocomplete="off"
                        title="6 letters or digits, e.g. 7F3A9C" placeholder="e.g. 7F3A9C">
             </label>
-            <small>The business gives you this code with your bill.</small>
+            <small>Enter the code the business gave you with your bill. You then see the bill and choose to pay it in full or split it with others.</small>
             <div class="dialog-actions">
                 <button type="button" class="secondary" data-close>Cancel</button>
                 <button>Open bill</button>
             </div>
         </form>
+    </dialog>
+
+    <!-- Show a QR code: any <button data-open="qr-show" data-qr-link="/requests?code=..." data-qr-code="..."> fills
+         this dialog (app.js): the picture comes from GET /qr (RequestController.qrImage). The link only opens the page
+         to check; paying, joining or accepting is still a button there. -->
+    <dialog id="qr-show" aria-labelledby="qr-show-title">
+        <div class="dialog-header">
+            <h2 id="qr-show-title">QR code</h2>
+            <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+        </div>
+        <img class="qr-image" alt="QR code of the link below" width="240" height="240">
+        <p>Code: <b data-qr-code></b></p>
+        <small>Or open this link: <a data-qr-link></a></small>
     </dialog>
 
     <!-- Notifications. "notifications" comes from Bank.notifications (WebConfig adds it to every page):
@@ -145,6 +157,46 @@
       th:text="${#strings.length(number) == 8
                  ? #strings.substring(number, 0, 2) + ' ' + #strings.substring(number, 2, 5) + ' ' + #strings.substring(number, 5)
                  : number}"></span>
+
+<!-- Bill items dialog: Issue bill (business.html, items = null: one empty row) and Edit bill (bill.html, the bill's
+     items). data-bill-items (app.js): rows with Add item / remove and a live total; before sending, the rows become
+     the single "items" value the server reads, "name, quantity, price" per line (Bank checks it and adds up the total).
+     The column headings are shown once; each input has its own aria-label. -->
+<dialog th:fragment="bill-items-dialog(dialogId, title, action, items, submitLabel)"
+        th:id="${dialogId}" th:attr="aria-labelledby=${dialogId + '-title'}">
+    <form method="post" th:action="${action}" class="stack" data-bill-items>
+        <input th:replace="~{layout :: form-token}">
+        <div class="dialog-header">
+            <h2 th:id="${dialogId + '-title'}" th:text="${title}"></h2>
+            <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+        </div>
+        <input type="hidden" name="items">
+        <div class="bill-row bill-head" aria-hidden="true"><span>Item</span><span>Qty</span><span>Unit price</span><span></span></div>
+        <div class="bill-rows">
+            <div class="bill-row" th:each="it : ${items}">
+                <input data-field="name" aria-label="Item name" required maxlength="100" pattern="[^,]+" title="Item name, without commas" th:value="${it.name}">
+                <input data-field="quantity" aria-label="Quantity" type="number" min="1" step="1" required inputmode="numeric" th:value="${it.quantity}">
+                <input data-field="price" aria-label="Unit price" type="number" min="0.01" step="0.01" required inputmode="decimal" th:value="${it.unit_price}">
+                <button type="button" class="icon-button" data-remove-row aria-label="Remove this item"><svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <div class="bill-row" th:if="${items == null}">
+                <input data-field="name" aria-label="Item name" required maxlength="100" pattern="[^,]+" title="Item name, without commas" placeholder="Burger">
+                <input data-field="quantity" aria-label="Quantity" type="number" min="1" step="1" value="1" required inputmode="numeric">
+                <input data-field="price" aria-label="Unit price" type="number" min="0.01" step="0.01" required inputmode="decimal" placeholder="4.50">
+                <button type="button" class="icon-button" data-remove-row aria-label="Remove this item"><svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+        </div>
+        <div class="page-header">
+            <button type="button" class="small secondary" data-add-row><svg th:replace="~{layout :: icon-add}"></svg>Add item</button>
+            <span class="grow"></span>
+            <span>Total <b data-bill-total aria-live="polite">$0.00</b></span>
+        </div>
+        <div class="dialog-actions">
+            <button type="button" class="secondary" data-close>Cancel</button>
+            <button th:text="${submitLabel}"></button>
+        </div>
+    </form>
+</dialog>
 
 <!-- Wallet history: one row per transaction. Usage: th:replace="~{layout :: history(${history})}" -->
 <div th:fragment="history(rows)">

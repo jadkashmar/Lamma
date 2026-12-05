@@ -73,6 +73,35 @@ public class Bank {
         }
     }
 
+    // The three kinds of shared wallet, read from the existing column shared_wallet.purpose (no new attribute):
+    //   'gift'       -> gift wallet (has gift_recipient_id, INTENDED_FOR)
+    //   'bill_split' -> bill collection (made only by startGroupCollection; bill.shared_wallet_id, COLLECTED_THROUGH)
+    //   anything else ('general', and older 'household', 'trip', 'savings') -> general wallet
+    public static String kindOf(String purpose) {
+        return switch (purpose) {
+            case "gift" -> "gift";
+            case "bill_split" -> "bill";
+            default -> "general";
+        };
+    }
+
+    // Stops the action unless the wallet is one of the allowed kinds and still active
+    // (a gift that was given or a bill that was paid closes its wallet: wallet.status = 'closed').
+    // Example: checkWalletKind(walletId, "general")  -> expenses and taking money out.
+    public String checkWalletKind(Long sharedWalletId, String... allowedKinds) {
+        Map<String, Object> wallet = db.queryForMap(
+                "SELECT s.purpose, w.status FROM shared_wallet s JOIN wallet w ON w.wallet_id = s.shared_wallet_id " +
+                "WHERE s.shared_wallet_id = ?", sharedWalletId);
+        String kind = kindOf((String) wallet.get("purpose"));
+        if (!List.of(allowedKinds).contains(kind)) {
+            throw new IllegalStateException("This cannot be done in a " + kind + " wallet");
+        }
+        if (!wallet.get("status").equals("active")) {
+            throw new IllegalStateException("This wallet is closed");
+        }
+        return kind;
+    }
+
     // ---------------------------------------------------------------- account types
     // There is no account_type column. In the CDM a USER OWNS (0,n) BUSINESS, so a
     // "business account" is simply a user who owns at least one business (business.owner_user_id).
@@ -253,6 +282,9 @@ public class Bank {
         if (payerId != null && !payerId.equals(userId)) {
             throw new IllegalStateException("This request is for someone else");
         }
+        if (request.get("requester_id").equals(userId)) {
+            throw new IllegalStateException("You cannot pay your own request");
+        }
 
         long transactionId = transfer(myWalletId, (Long) request.get("destination_wallet_id"),
                 (BigDecimal) request.get("amount"), "request_payment", null);
@@ -278,30 +310,61 @@ public class Bank {
                 userId, invitation.get("shared_wallet_id"), invitation.get("member_role"));
     }
 
+    // Gift wallet: the organiser gives the gift. Everything collected goes to the recipient's personal wallet
+    // and the wallet is closed (wallet.status = 'closed'), so it keeps its history but takes no more money.
+    @Transactional
+    public BigDecimal completeGift(Long sharedWalletId) {
+        Map<String, Object> gift = db.queryForMap(
+                "SELECT w.balance, s.gift_recipient_id FROM wallet w " +
+                "JOIN shared_wallet s ON s.shared_wallet_id = w.wallet_id WHERE w.wallet_id = ? FOR UPDATE",
+                sharedWalletId);
+        BigDecimal balance = (BigDecimal) gift.get("balance");
+        if (gift.get("gift_recipient_id") == null) {
+            throw new IllegalStateException("This gift has no recipient");
+        }
+        if (balance.signum() <= 0) {
+            throw new IllegalStateException("Nothing has been collected yet");
+        }
+        Long recipientWallet = db.queryForObject(
+                "SELECT wallet_id FROM wallet WHERE personal_user_id = ?", Long.class, gift.get("gift_recipient_id"));
+        transfer(sharedWalletId, recipientWallet, balance, "transfer", null);
+        db.update("UPDATE wallet SET status = 'closed' WHERE wallet_id = ?", sharedWalletId);
+        return balance;
+    }
+
     // ---------------------------------------------------------------- shared wallet expenses
 
-    // Saves the expense, then splits it equally between the members:
-    // every member except me gets a payment request for their share.
+    // Saves the expense, then splits it between the members: every member except me gets a payment request
+    // for their share. shares == null: equal split ('equal'); otherwise the amount typed for each member ('exact').
     @Transactional
     public void addExpense(Long userId, Long sharedWalletId, String title, BigDecimal amount,
-                           Long categoryId, String billingPeriod, String expenseDate) {
+                           Long categoryId, String billingPeriod, String expenseDate, Map<Long, BigDecimal> shares) {
         db.update("INSERT INTO expense (shared_wallet_id, category_id, title, total_amount, " +
-                  "split_method, billing_period, expense_date) VALUES (?, ?, ?, ?, 'equal', ?, ?)",
-                sharedWalletId, categoryId, title, amount, billingPeriod, expenseDate);
+                  "split_method, billing_period, expense_date) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                sharedWalletId, categoryId, title, amount, shares == null ? "equal" : "exact", billingPeriod, expenseDate);
         long expenseId = lastInsertId();
 
         List<Long> members = db.queryForList(
                 "SELECT user_id FROM shared_wallet_member WHERE shared_wallet_id = ?",
                 Long.class, sharedWalletId);
-        BigDecimal share = amount.divide(BigDecimal.valueOf(members.size()), 2, RoundingMode.UP);
+        BigDecimal equalShare = amount.divide(BigDecimal.valueOf(members.size()), 2, RoundingMode.UP);
+        BigDecimal requested = BigDecimal.ZERO;
 
         for (Long memberId : members) {
-            if (memberId.equals(userId)) {
+            BigDecimal share = shares == null ? equalShare : shares.getOrDefault(memberId, BigDecimal.ZERO);
+            if (memberId.equals(userId) || share.signum() == 0) {
                 continue;
             }
+            if (share.signum() < 0) {
+                throw new IllegalArgumentException("A share cannot be negative");
+            }
+            requested = requested.add(share);
             db.update("INSERT INTO payment_request (requester_id, payer_id, destination_wallet_id, " +
                       "expense_id, amount, description) VALUES (?, ?, ?, ?, ?, ?)",
                     userId, memberId, sharedWalletId, expenseId, share, "Your share of: " + title);
+        }
+        if (shares != null && requested.compareTo(amount) > 0) {
+            throw new IllegalArgumentException("The shares add up to $" + requested + ", more than the expense ($" + amount + ")");
         }
     }
 
@@ -354,9 +417,37 @@ public class Bank {
     // e.g.  Burger, 2, 4.50
     @Transactional
     public void createBill(Long businessId, String itemsText) {
-        // 1. read the lines and add up the total
+        List<String[]> items = parseBillItems(itemsText);
+        db.update("INSERT INTO bill (business_id, bill_code, total_amount) VALUES (?, ?, ?)",
+                businessId, randomCode(Rules.BILL_CODE_LENGTH), billTotal(items));
+        insertBillItems(lastInsertId(), items);
+    }
+
+    // Edit an open bill (owner of its business only): new items and total, same bill_id and bill_code (so the
+    // QR code still works). Only before anyone splits or pays it: the bill row is locked, like payBill and
+    // startGroupCollection do, so it cannot happen at the same time as them.
+    // The new items go in before the old ones are deleted: trg_bill_item_keep_last needs at least one item.
+    @Transactional
+    public void updateBill(Long userId, Long billId, String itemsText) {
+        Map<String, Object> bill = db.queryForMap(
+                "SELECT bl.status, bl.shared_wallet_id, b.owner_user_id FROM bill bl " +
+                "JOIN business b ON b.business_id = bl.business_id WHERE bl.bill_id = ? FOR UPDATE", billId);
+        if (!bill.get("owner_user_id").equals(userId) || !bill.get("status").equals("open")
+                || bill.get("shared_wallet_id") != null) {
+            throw new IllegalStateException("Only an open bill of your business, not yet split or paid, can be edited");
+        }
+        List<String[]> items = parseBillItems(itemsText);
+        List<Long> oldItems = db.queryForList("SELECT item_id FROM bill_item WHERE bill_id = ?", Long.class, billId);
+        insertBillItems(billId, items);
+        for (Long itemId : oldItems) {
+            db.update("DELETE FROM bill_item WHERE item_id = ?", itemId);
+        }
+        db.update("UPDATE bill SET total_amount = ? WHERE bill_id = ?", billTotal(items), billId);
+    }
+
+    // Reads the lines "name, quantity, price" (refuses a wrong line or no line at all).
+    private List<String[]> parseBillItems(String itemsText) {
         List<String[]> items = new ArrayList<>();
-        BigDecimal total = BigDecimal.ZERO;
         for (String line : itemsText.split("\n")) {
             if (line.isBlank()) {
                 continue;
@@ -365,61 +456,157 @@ public class Bank {
             if (parts.length != 3) {
                 throw new IllegalArgumentException("Each item line must be: name, quantity, price");
             }
-            int quantity = Integer.parseInt(parts[1].trim());
-            BigDecimal unitPrice = new BigDecimal(parts[2].trim());
-            total = total.add(unitPrice.multiply(BigDecimal.valueOf(quantity)));
+            Integer.parseInt(parts[1].trim());
+            new BigDecimal(parts[2].trim());
             items.add(parts);
         }
         if (items.isEmpty()) {
             throw new IllegalArgumentException("A bill needs at least one item");
         }
+        return items;
+    }
 
-        // 2. save the bill, then its items
-        db.update("INSERT INTO bill (business_id, bill_code, total_amount) VALUES (?, ?, ?)",
-                businessId, randomCode(Rules.BILL_CODE_LENGTH), total);
-        long billId = lastInsertId();
+    // The total is always added up here, from the quantities and unit prices (never sent by the page).
+    private BigDecimal billTotal(List<String[]> items) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (String[] parts : items) {
+            total = total.add(new BigDecimal(parts[2].trim()).multiply(BigDecimal.valueOf(Integer.parseInt(parts[1].trim()))));
+        }
+        return total;
+    }
 
+    private void insertBillItems(long billId, List<String[]> items) {
         for (String[] parts : items) {
             db.update("INSERT INTO bill_item (bill_id, name, quantity, unit_price) VALUES (?, ?, ?, ?)",
                     billId, parts[0].trim(), Integer.parseInt(parts[1].trim()), new BigDecimal(parts[2].trim()));
         }
     }
 
-    // Splitting a bill with friends: create a shared wallet for the bill.
-    // Everyone who claimed an item becomes a member and puts their share into it.
-    // Why not CALL sp_create_shared_wallet for step 1? The procedure COMMITs on its own, which would end
-    // this transaction half way (and release the FOR UPDATE lock on the bill), so steps 2 and 3
-    // could fail after the wallet already exists. Here all three steps are one transaction.
+    // Split the bill (step 1 of splitting): create the bill's collection wallet, with me as the owner,
+    // and link it to the bill (bill.shared_wallet_id, COLLECTED_THROUGH). Others then join from the bill page
+    // (or are invited), choose their items (claimItem) and pay their share (payBillShare).
+    // Only an 'open' bill can be split, so a bill never gets a second collection wallet
+    // (the schema also has uq_bill_shared_wallet).
+    // Why not CALL sp_create_shared_wallet? The procedure COMMITs on its own, which would end
+    // this transaction half way (and release the FOR UPDATE lock on the bill).
     @Transactional
     public void startGroupCollection(Long userId, Long billId) {
         Map<String, Object> bill = db.queryForMap("SELECT * FROM bill WHERE bill_id = ? FOR UPDATE", billId);
         if (!bill.get("status").equals("open")) {
             throw new IllegalStateException("Only open bills can be split");
         }
-
-        // 1. a new shared wallet, with me as the owner
         db.update("INSERT INTO wallet (name, wallet_type) VALUES (?, 'shared')", "Bill " + bill.get("bill_code"));
         long sharedWalletId = lastInsertId();
         db.update("INSERT INTO shared_wallet (shared_wallet_id, purpose, description) VALUES (?, 'bill_split', ?)",
                 sharedWalletId, "Collecting money for bill " + bill.get("bill_code"));
         db.update("INSERT INTO shared_wallet_member (user_id, shared_wallet_id, member_role) VALUES (?, ?, 'owner')",
                 userId, sharedWalletId);
-
-        // 2. everyone else who claimed an item on this bill becomes a member (role: contributor)
-        db.update("INSERT INTO shared_wallet_member (user_id, shared_wallet_id) " +
-                  "SELECT DISTINCT s.user_id, ? FROM bill_item_selection s " +
-                  "JOIN bill_item i ON i.item_id = s.item_id " +
-                  "WHERE i.bill_id = ? AND s.user_id <> ?",
-                sharedWalletId, billId, userId);
-
-        // 3. link the bill to the wallet
         db.update("UPDATE bill SET status = 'collecting', shared_wallet_id = ? WHERE bill_id = ?",
                 sharedWalletId, billId);
     }
 
-    // Pays the whole bill to the business.
-    // If a group collection was started, the money comes from the group's shared wallet,
-    // otherwise from my own wallet.
+    // What I owe for a bill: the sum of my item selections (bill_item_selection.allocated_amount).
+    public BigDecimal billOwed(Long userId, Long billId) {
+        return db.queryForObject(
+                "SELECT COALESCE(SUM(s.allocated_amount), 0) FROM bill_item_selection s " +
+                "JOIN bill_item i ON i.item_id = s.item_id WHERE i.bill_id = ? AND s.user_id = ?",
+                BigDecimal.class, billId, userId);
+    }
+
+    // What I already paid into the bill's collection wallet: my completed transactions into it.
+    public BigDecimal billPaid(Long userId, Long sharedWalletId) {
+        return db.queryForObject(
+                "SELECT COALESCE(SUM(t.amount), 0) FROM `transaction` t " +
+                "JOIN wallet w ON w.wallet_id = t.sender_wallet_id " +
+                "WHERE w.personal_user_id = ? AND t.receiver_wallet_id = ? AND t.status = 'completed'",
+                BigDecimal.class, userId, sharedWalletId);
+    }
+
+    // Choose how many of an item I had (step 2 of splitting). The amount is calculated here from the stored
+    // unit price: allocated_amount = quantity * unit_price. Quantity 0 removes my choice.
+    // FOR UPDATE locks the item and its bill, so two people choosing the same item wait for each other.
+    @Transactional
+    public void claimItem(Long userId, Long billId, Long itemId, int quantity) {
+        List<Map<String, Object>> rows = db.queryForList(
+                "SELECT i.name, i.quantity, i.unit_price, bl.status, bl.shared_wallet_id FROM bill_item i " +
+                "JOIN bill bl ON bl.bill_id = i.bill_id WHERE i.item_id = ? AND i.bill_id = ? FOR UPDATE",
+                itemId, billId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("This item is not on this bill");
+        }
+        Map<String, Object> item = rows.get(0);
+        if (!item.get("status").equals("collecting")) {
+            throw new IllegalStateException("Items are chosen only while the bill is being split");
+        }
+        Long sharedWalletId = (Long) item.get("shared_wallet_id");
+        checkMember(userId, sharedWalletId);
+        if (quantity < 0) {
+            throw new IllegalArgumentException("The quantity cannot be negative");
+        }
+        BigDecimal unitPrice = (BigDecimal) item.get("unit_price");
+        BigDecimal amount = unitPrice.multiply(BigDecimal.valueOf(quantity));
+
+        if (amount.signum() == 0) {
+            db.update("DELETE FROM bill_item_selection WHERE user_id = ? AND item_id = ?", userId, itemId);
+        } else {
+            BigDecimal others = db.queryForObject(
+                    "SELECT COALESCE(SUM(allocated_amount), 0) FROM bill_item_selection WHERE item_id = ? AND user_id <> ?",
+                    BigDecimal.class, itemId, userId);
+            BigDecimal itemTotal = unitPrice.multiply(BigDecimal.valueOf(((Number) item.get("quantity")).longValue()));
+            if (others.add(amount).compareTo(itemTotal) > 0) {
+                throw new IllegalStateException("Not enough " + item.get("name") + " left: " +
+                        itemTotal.subtract(others).divide(unitPrice, 0, RoundingMode.DOWN) + " not chosen yet");
+            }
+            // (the triggers trg_bis_allocation_ins/upd also refuse more than the item total)
+            db.update("INSERT INTO bill_item_selection (user_id, item_id, allocated_amount) VALUES (?, ?, ?) " +
+                      "ON DUPLICATE KEY UPDATE allocated_amount = ?", userId, itemId, amount, amount);
+        }
+        // My items can never cost less than what I already paid in (that money could not come back out).
+        BigDecimal paid = billPaid(userId, sharedWalletId);
+        if (billOwed(userId, billId).compareTo(paid) < 0) {
+            throw new IllegalStateException("You already paid $" + paid + ": your items cannot cost less than that");
+        }
+    }
+
+    // Pay my share (step 3 of splitting): what my items cost minus what I already paid,
+    // from my personal wallet into the bill's collection wallet. The amount is never typed by the user.
+    @Transactional
+    public BigDecimal payBillShare(Long userId, Long myWalletId, Long billId) {
+        Map<String, Object> bill = db.queryForMap("SELECT * FROM bill WHERE bill_id = ? FOR UPDATE", billId);
+        if (!bill.get("status").equals("collecting")) {
+            throw new IllegalStateException("This bill is not being split");
+        }
+        Long sharedWalletId = (Long) bill.get("shared_wallet_id");
+        checkMember(userId, sharedWalletId);
+        BigDecimal owed = billOwed(userId, billId);
+        if (owed.signum() == 0) {
+            throw new IllegalStateException("Choose your items first");
+        }
+        BigDecimal due = owed.subtract(billPaid(userId, sharedWalletId));
+        if (due.signum() <= 0) {
+            throw new IllegalStateException("Your share is already paid");
+        }
+        transfer(myWalletId, sharedWalletId, due, "transfer", null);
+
+        // The last share: every item is fully chosen and the collection holds the whole total -> settle the bill
+        // now (same transaction, the bill row is still locked), so nobody has to come back and press a button.
+        BigDecimal total = (BigDecimal) bill.get("total_amount");
+        BigDecimal allocated = db.queryForObject(
+                "SELECT COALESCE(SUM(s.allocated_amount), 0) FROM bill_item_selection s " +
+                "JOIN bill_item i ON i.item_id = s.item_id WHERE i.bill_id = ?", BigDecimal.class, billId);
+        BigDecimal collected = db.queryForObject(
+                "SELECT balance FROM wallet WHERE wallet_id = ?", BigDecimal.class, sharedWalletId);
+        if (allocated.compareTo(total) == 0 && collected.compareTo(total) >= 0) {
+            settleCollection(bill);
+        }
+        return due;
+    }
+
+    // Pays the whole bill to the business (bill_payment transaction into the business wallet).
+    // Open bill: from my own wallet ("Pay full bill").
+    // Collecting bill (step 4 of splitting): settled from the collection wallet (settleCollection). Normally that
+    // happens by itself with the last share (payBillShare); this is the manual way for a collection that is
+    // already complete: by its owner or a spender, or by the owner of the business that is being paid.
     @Transactional
     public void payBill(Long userId, Long myWalletId, Long billId) {
         Map<String, Object> bill = db.queryForMap("SELECT * FROM bill WHERE bill_id = ? FOR UPDATE", billId);
@@ -429,19 +616,40 @@ public class Bank {
         if (!status.equals("open") && !status.equals("collecting")) {
             throw new IllegalStateException("This bill is " + status + " and cannot be paid");
         }
-
-        Long payFrom = myWalletId;
-        if (bill.get("status").equals("collecting")) {
-            payFrom = (Long) bill.get("shared_wallet_id");
-            checkRole(userId, payFrom, Rules.ROLES_THAT_CAN_SPEND);
+        if (status.equals("collecting")) {
+            Long ownerId = db.queryForObject(
+                    "SELECT owner_user_id FROM business WHERE business_id = ?", Long.class, bill.get("business_id"));
+            if (!userId.equals(ownerId)) {
+                checkRole(userId, (Long) bill.get("shared_wallet_id"), Rules.ROLES_THAT_CAN_SPEND);
+            }
+            settleCollection(bill);
+            return;
         }
-        Long businessWallet = db.queryForObject(
-                "SELECT wallet_id FROM business WHERE business_id = ?", Long.class, bill.get("business_id"));
-
-        long transactionId = transfer(payFrom, businessWallet, (BigDecimal) bill.get("total_amount"),
+        long transactionId = transfer(myWalletId, businessWalletOf(bill), (BigDecimal) bill.get("total_amount"),
                 "bill_payment", null);
-
         db.update("UPDATE bill SET status = 'paid', transaction_id = ?, paid_at = NOW() WHERE bill_id = ?",
-                transactionId, billId);
+                transactionId, bill.get("bill_id"));
+    }
+
+    // Settle a split bill: the whole total from the collection wallet to the business wallet, bill 'paid',
+    // collection wallet 'closed' (kept as history). Called only inside payBill / payBillShare, whose transaction
+    // holds the bill row lock (FOR UPDATE) and has checked it is 'collecting': the business is credited once.
+    private void settleCollection(Map<String, Object> bill) {
+        Long collection = (Long) bill.get("shared_wallet_id");
+        BigDecimal total = (BigDecimal) bill.get("total_amount");
+        BigDecimal collected = db.queryForObject(
+                "SELECT balance FROM wallet WHERE wallet_id = ?", BigDecimal.class, collection);
+        if (collected.compareTo(total) < 0) {
+            throw new IllegalStateException("Collected $" + collected + " of $" + total + ": $" +
+                    total.subtract(collected) + " is still missing");
+        }
+        long transactionId = transfer(collection, businessWalletOf(bill), total, "bill_payment", null);
+        db.update("UPDATE bill SET status = 'paid', transaction_id = ?, paid_at = NOW() WHERE bill_id = ?",
+                transactionId, bill.get("bill_id"));
+        db.update("UPDATE wallet SET status = 'closed' WHERE wallet_id = ?", collection);
+    }
+
+    private Long businessWalletOf(Map<String, Object> bill) {
+        return db.queryForObject("SELECT wallet_id FROM business WHERE business_id = ?", Long.class, bill.get("business_id"));
     }
 }
