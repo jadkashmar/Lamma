@@ -1,45 +1,155 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <!-- Pieces shared by all pages. Pages include them with th:replace="~{layout :: name}". -->
 
 <head th:fragment="head">
     <meta charset="UTF-8">
     <title>Lamma</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/style.css">
+    <!-- In <head> on purpose: app.js applies the saved theme before the page is drawn, so it never flashes. -->
+    <script src="/app.js"></script>
 </head>
 
 <body>
 
-<!-- Sidebar menu. page = which link to highlight, e.g. th:replace="~{layout :: menu('home')}" -->
+<!-- Sidebar menu: the four main sections. page = which link to highlight, e.g. th:replace="~{layout :: menu('home')}"
+     Pages under Settings (cards, business) pass 'settings'. -->
 <aside th:fragment="menu(page)" class="sidebar">
-    <div class="brand"><span class="brand-mark">L</span>LAMMA</div>
-    <nav>
-        <a href="/" th:classappend="${page == 'home'} ? 'active'">
+    <a href="#main" class="skip-link">Skip to content</a>
+    <div class="sidebar-top">
+        <div class="brand"><span class="brand-mark" aria-hidden="true">L</span>LAMMA</div>
+        <!-- Notification bell: opens the dialog below. app.js writes the unread number in .bell-count. -->
+        <button type="button" class="icon-button bell" data-open="notifications-dialog" aria-label="Notifications">
+            <svg th:replace="~{layout :: icon-bell}"></svg><span class="bell-count" hidden></span>
+        </button>
+    </div>
+    <nav aria-label="Main">
+        <a href="/" th:classappend="${page == 'home'} ? 'active'" th:attr="aria-current=${page == 'home'} ? 'page'">
             <svg th:replace="~{layout :: icon-home}"></svg>Home</a>
-        <a href="/shared" th:classappend="${page == 'wallets'} ? 'active'">
+        <a href="/shared" th:classappend="${page == 'wallets'} ? 'active'" th:attr="aria-current=${page == 'wallets'} ? 'page'">
             <svg th:replace="~{layout :: icon-wallet}"></svg>Wallets</a>
-        <a href="/requests" th:classappend="${page == 'requests'} ? 'active'">
+        <a href="/requests" th:classappend="${page == 'requests'} ? 'active'" th:attr="aria-current=${page == 'requests'} ? 'page'">
             <svg th:replace="~{layout :: icon-cash}"></svg>Requests</a>
-        <a href="/cards" th:classappend="${page == 'cards'} ? 'active'">
-            <svg th:replace="~{layout :: icon-card}"></svg>Cards</a>
-        <a href="/business" th:classappend="${page == 'business'} ? 'active'">
-            <svg th:replace="~{layout :: icon-business}"></svg>Business</a>
+        <a href="/settings" th:classappend="${page == 'settings'} ? 'active'" th:attr="aria-current=${page == 'settings'} ? 'page'">
+            <svg th:replace="~{layout :: icon-settings}"></svg>Settings</a>
     </nav>
-    <form action="/bill" method="get" class="bill-search">
-        <input name="code" placeholder="Bill code" required>
-        <button class="secondary small">Open bill</button>
-    </form>
-    <a href="/logout" class="logout"><svg th:replace="~{layout :: icon-logout}"></svg><span>Sign out</span></a>
+
+    <div class="sidebar-footer">
+        <!-- Round "Open bill" button: opens the dialog below (data-open, see app.js) -->
+        <button type="button" class="round-button" data-open="bill-dialog" aria-label="Open bill" title="Open bill">
+            <svg th:replace="~{layout :: icon-receipt}"></svg>
+        </button>
+        <a href="/logout" class="logout"><svg th:replace="~{layout :: icon-logout}"></svg><span>Sign out</span></a>
+    </div>
+
+    <!-- Open bill dialog -> GET /bill?code=... -> BusinessController.findBill -> /bills/{id}.
+         If the code is wrong, the page comes back with billError and the dialog opens again. -->
+    <dialog id="bill-dialog" aria-labelledby="bill-dialog-title">
+        <form action="/bill" method="get" class="stack">
+            <div class="dialog-header">
+                <h2 id="bill-dialog-title">Open a bill</h2>
+                <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <p class="error" role="alert" tabindex="-1" th:if="${billError}" th:text="${billError}"></p>
+            <label>Bill code
+                <input name="code" required maxlength="6" autofocus pattern="[A-Za-z0-9]{6}" autocomplete="off"
+                       title="6 letters or digits, e.g. 7F3A9C" placeholder="e.g. 7F3A9C">
+            </label>
+            <small>The business gives you this code with your bill.</small>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" data-close>Cancel</button>
+                <button>Open bill</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- Notifications. "notifications" comes from Bank.notifications (WebConfig adds it to every page):
+         existing database rows, newest first. Which ones are read is remembered by app.js in this browser
+         (localStorage, one list per user id). Opening one only follows its link: nothing is paid or accepted. -->
+    <dialog id="notifications-dialog" class="notifications" aria-labelledby="notifications-title"
+            th:attr="data-user-id=${myUserId}">
+        <div class="dialog-header">
+            <h2 id="notifications-title">Notifications</h2>
+            <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+        </div>
+        <button type="button" class="small secondary mark-all" th:unless="${notifications.isEmpty()}">Mark all as read</button>
+        <ul class="notification-list">
+            <li th:each="n : ${notifications}" th:attr="data-notification-id=${n.id}">
+                <a th:href="${n.link}">
+                    <b th:text="${n.title}"></b>
+                    <span th:text="${n.message}"></span>
+                    <small th:text="${#temporals.format(n.happened_at, 'd MMM yyyy, HH:mm')}"></small>
+                </a>
+                <button type="button" class="small secondary mark-read" th:attr="aria-label=${'Mark as read: ' + n.title}">Mark as read</button>
+            </li>
+        </ul>
+        <p class="empty" th:if="${notifications.isEmpty()}">No notifications yet</p>
+    </dialog>
+
+    <!-- Toasts: short messages after an action worked ("Card saved"). The controller puts the text in
+         "success" or "info" (a flash attribute); app.js copies each <template data-toast> into this live region,
+         so screen readers read it out, and removes it after 5 seconds. -->
+    <div class="toasts" aria-live="polite"></div>
+    <template data-toast="success" th:if="${success}" th:text="${success}"></template>
+    <template data-toast="info" th:if="${info}" th:text="${info}"></template>
+    <template id="toast-template">
+        <div class="toast">
+            <span class="toast-icon" data-type="success"><svg th:replace="~{layout :: icon-check}"></svg></span>
+            <span class="toast-icon" data-type="info"><svg th:replace="~{layout :: icon-info}"></svg></span>
+            <span class="toast-icon" data-type="warning"><svg th:replace="~{layout :: icon-warning}"></svg></span>
+            <span class="toast-icon" data-type="error"><svg th:replace="~{layout :: icon-error}"></svg></span>
+            <p class="toast-text"></p>
+            <button type="button" class="icon-button" aria-label="Dismiss message"><svg th:replace="~{layout :: icon-close}"></svg></button>
+        </div>
+    </template>
 </aside>
 
-<!-- Red error box, shown when an action failed (ErrorHandler.java puts the message in "error"). -->
-<p th:fragment="error" class="error" th:if="${error}" th:text="${error}"></p>
+<!-- Red error box, shown when an action failed (ErrorHandler.java puts the message in "error").
+     It stays on the page (no toast): the user needs it to fix the form. -->
+<p th:fragment="error" class="error" role="alert" tabindex="-1" th:if="${error}" th:text="${error}"></p>
+
+<!-- Hidden field for money forms: a random token, new each time the page is shown (WebConfig refuses a token it has seen). -->
+<!-- Register a business dialog (Settings and My businesses) -> POST /business -> BusinessController.create.
+     Only the BUSINESS columns: the owner is the signed-in user. Errors come back as businessError and reopen it. -->
+<dialog th:fragment="business-dialog" id="business-dialog" aria-labelledby="business-dialog-title">
+    <form method="post" action="/business" class="stack">
+        <div class="dialog-header">
+            <h2 id="business-dialog-title">Register a business</h2>
+            <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+        </div>
+        <p class="error" role="alert" tabindex="-1" th:if="${businessError}" th:text="${businessError}"></p>
+        <p class="muted">The business is linked to your account and gets its own wallet. You keep the same sign-in.</p>
+        <label>Business name (shown to customers)
+            <input name="displayName" maxlength="100" required>
+        </label>
+        <label>Legal name
+            <input name="legalName" maxlength="150" required>
+        </label>
+        <label>Industry (optional)
+            <input name="industry" maxlength="50" placeholder="e.g. Restaurant">
+        </label>
+        <div class="dialog-actions">
+            <button type="button" class="secondary" data-close>Cancel</button>
+            <button><svg th:replace="~{layout :: icon-business}"></svg>Register business</button>
+        </div>
+    </form>
+</dialog>
+
+<input th:fragment="form-token"type="hidden" name="formToken" th:value="${#strings.randomAlphanumeric(24)}">
+
+<!-- A phone number written XX XXX XXX (8-digit numbers); other stored numbers are shown as they are.
+     Usage: <span th:replace="~{layout :: phone(${user.phone})}"></span> -->
+<span th:fragment="phone(number)"
+      th:text="${#strings.length(number) == 8
+                 ? #strings.substring(number, 0, 2) + ' ' + #strings.substring(number, 2, 5) + ' ' + #strings.substring(number, 5)
+                 : number}"></span>
 
 <!-- Wallet history: one row per transaction. Usage: th:replace="~{layout :: history(${history})}" -->
 <div th:fragment="history(rows)">
     <div class="activity-row" th:each="t : ${rows}">
-        <!-- green arrow for money in, blue arrow for money out -->
+        <!-- green arrow for money in, blue arrow for money out (the + / − sign says it in text too) -->
         <span class="chip" th:classappend="${t.amount > 0} ? 'in'">
             <th:block th:if="${t.amount > 0}"><svg th:replace="~{layout :: icon-received}"></svg></th:block>
             <th:block th:if="${t.amount < 0}"><svg th:replace="~{layout :: icon-sent}"></svg></th:block>
@@ -55,20 +165,29 @@
     <p class="empty" th:if="${rows.isEmpty()}">No activity yet</p>
 </div>
 
-<!-- Icons (Google Material Icons, the same ones the old app used). Usage: <svg th:replace="~{layout :: icon-home}"></svg> -->
-<svg th:fragment="icon-home" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
-<svg th:fragment="icon-wallet" viewBox="0 0 24 24"><path d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
-<svg th:fragment="icon-card" viewBox="0 0 24 24"><path d="M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/></svg>
-<svg th:fragment="icon-cash" viewBox="0 0 24 24"><path d="M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4z"/></svg>
-<svg th:fragment="icon-business" viewBox="0 0 24 24"><path d="M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z"/></svg>
-<svg th:fragment="icon-logout" viewBox="0 0 24 24"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>
-<svg th:fragment="icon-send" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
-<svg th:fragment="icon-add" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-<svg th:fragment="icon-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
-<svg th:fragment="icon-group" viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
-<svg th:fragment="icon-history" viewBox="0 0 24 24"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
-<svg th:fragment="icon-received" viewBox="0 0 24 24"><path d="M20 5.41L18.59 4 7 15.59V9H5v10h10v-2H8.41z"/></svg>
-<svg th:fragment="icon-sent" viewBox="0 0 24 24"><path d="M9 5v2h6.59L4 18.59 5.41 20 17 8.41V15h2V5z"/></svg>
+<!-- Icons (Google Material Icons, the same ones the old app used). Usage: <svg th:replace="~{layout :: icon-home}"></svg>
+     aria-hidden: the icons are decoration; the text or aria-label next to them says what they mean. -->
+<svg th:fragment="icon-home" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+<svg th:fragment="icon-wallet" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+<svg th:fragment="icon-card" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/></svg>
+<svg th:fragment="icon-cash" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4z"/></svg>
+<svg th:fragment="icon-business" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z"/></svg>
+<svg th:fragment="icon-logout" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>
+<svg th:fragment="icon-send" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+<svg th:fragment="icon-add" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+<svg th:fragment="icon-back" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+<svg th:fragment="icon-group" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+<svg th:fragment="icon-history" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
+<svg th:fragment="icon-received" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M20 5.41L18.59 4 7 15.59V9H5v10h10v-2H8.41z"/></svg>
+<svg th:fragment="icon-sent" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M9 5v2h6.59L4 18.59 5.41 20 17 8.41V15h2V5z"/></svg>
+<svg th:fragment="icon-receipt" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M18 17H6v-2h12v2zm0-4H6v-2h12v2zm0-4H6V7h12v2zM3 22l1.5-1.5L6 22l1.5-1.5L9 22l1.5-1.5L12 22l1.5-1.5L15 22l1.5-1.5L18 22l1.5-1.5L21 22V2l-1.5 1.5L18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2 4.5 3.5 3 2v20z"/></svg>
+<svg th:fragment="icon-settings" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+<svg th:fragment="icon-bell" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+<svg th:fragment="icon-check" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+<svg th:fragment="icon-info" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+<svg th:fragment="icon-warning" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
+<svg th:fragment="icon-error" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+<svg th:fragment="icon-close"aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
 
 </body>
 </html>

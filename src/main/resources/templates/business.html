@@ -1,38 +1,42 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
-<aside th:replace="~{layout :: menu('business')}"></aside>
-<main>
-    <h1>My businesses</h1>
+<aside th:replace="~{layout :: menu('settings')}"></aside>
+<main id="main">
+    <!-- Business accounts only: BusinessController checks Bank.checkBusinessAccount before showing this page -->
+    <div class="page-header">
+        <a href="/settings" class="icon-button" title="Back to Settings" aria-label="Back to Settings"><svg th:replace="~{layout :: icon-back}"></svg></a>
+        <h1 class="grow">My businesses</h1>
+    </div>
     <p th:replace="~{layout :: error}"></p>
 
     <div class="row">
-        <div class="card" th:each="b : ${businesses}">
+        <section class="card" th:each="b : ${businesses}" th:attr="aria-label=${b.display_name}">
             <div class="card-title">
-                <h3 th:text="${b.display_name}"></h3>
+                <h2 th:text="${b.display_name}"></h2>
                 <span class="badge" th:classappend="${b.status}" th:text="${b.status}"></span>
             </div>
             <small th:text="${b.legal_name + (b.industry != null ? ' · ' + b.industry : '')}"></small>
             <div class="amount-big" th:text="${'$' + b.balance}"></div>
             <form method="post" th:action="@{/business/{id}/bills(id=${b.business_id})}">
-                <textarea name="items" rows="4" required
-                          placeholder="One item per line: name, quantity, price&#10;Burger, 2, 4.50&#10;Cola, 3, 1.25"></textarea>
+                <label>New bill: one item per line (name, quantity, price)
+                    <textarea name="items" rows="4" required
+                              placeholder="Burger, 2, 4.50&#10;Cola, 3, 1.25"></textarea>
+                </label>
                 <button>Issue bill</button>
             </form>
-        </div>
+        </section>
 
-        <form method="post" action="/business" class="card">
-            <h3>New business</h3>
-            <input name="displayName" placeholder="Display name" required>
-            <input name="legalName" placeholder="Legal name" required>
-            <input name="industry" placeholder="Industry, e.g. Restaurant">
-            <button class="secondary"><svg th:replace="~{layout :: icon-business}"></svg>Create business</button>
-        </form>
+        <!-- opens the Register a business dialog (layout.html) -->
+        <button type="button" class="add-tile" data-open="business-dialog">
+            <svg th:replace="~{layout :: icon-add}"></svg>Register another business
+        </button>
     </div>
+    <dialog th:replace="~{layout :: business-dialog}"></dialog>
 
-    <div class="card">
-        <h2>Bills</h2>
+    <section class="card" aria-labelledby="bills-title">
+        <h2 id="bills-title">Bills</h2>
         <div class="table-scroll">
         <table>
             <tr><th>Code</th><th>Business</th><th>Total</th><th>Status</th></tr>
@@ -45,7 +49,7 @@
             <tr th:if="${bills.isEmpty()}"><td colspan="4" class="empty">No bills issued yet</td></tr>
         </table>
         </div>
-    </div>
+    </section>
 </main>
 </body>
 </html>

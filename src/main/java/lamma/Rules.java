@@ -10,6 +10,13 @@ public class Rules {
     public static final int PIN_LENGTH = 6;              // login.html also checks it: pattern="[0-9]{6}"
     public static final int MAX_WRONG_PIN_ATTEMPTS = 5;  // wrong PINs in a row before the account locks
     public static final int LOCK_MINUTES = 5;            // how long a locked account stays locked
+    // Phone numbers: Lebanese mobile numbers, 8 digits written XX XXX XXX, e.g. 71 234 567 or 03 123 456.
+    // The first two digits are a mobile prefix (add a new prefix here if one is introduced).
+    // Spaces and dashes are removed first (Bank.cleanPhone). The number is a String, so the leading 0 of 03 stays.
+    // Only NEW numbers must match (create account, change phone). Older accounts with another format
+    // (e.g. the demo users 0790000001) can still sign in and receive money.
+    // login.html and settings.html check the same pattern for new numbers.
+    public static final String PHONE_PATTERN = "(03|70|71|76|78|79|81)[0-9]{6}";
 
     // ---------------------------------------------------------------- shared wallet roles
     // Who may take money out of a shared wallet, pay its expenses, or pay a bill from it.
@@ -33,4 +40,5 @@ public class Rules {
 
     // ---------------------------------------------------------------- pages
     public static final int HOME_HISTORY_ROWS = 20;      // how many transactions Home shows
+    public static final int NOTIFICATION_ROWS = 30;      // how many notifications the bell shows (newest first)
 }

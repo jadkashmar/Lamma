@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -26,31 +27,41 @@ public class BusinessController {
     }
 
     // ---------------------------------------------------------------- business owner side
+    // Managing businesses and issuing bills is only for business owners (see Bank.isBusinessAccount);
+    // registering a business is open to every signed-in user.
 
     @GetMapping("/business")
     public String page(@SessionAttribute Long userId, Model model) {
-        model.addAttribute("businesses", db.queryForList(
-                "SELECT b.*, w.balance FROM business b JOIN wallet w ON w.wallet_id = b.wallet_id " +
-                "WHERE b.owner_user_id = ? ORDER BY b.display_name", userId));
+        bank.checkBusinessAccount(userId);
+        model.addAttribute("businesses", bank.myBusinesses(userId));
         model.addAttribute("bills", db.queryForList(
                 "SELECT bl.*, b.display_name FROM bill bl JOIN business b ON b.business_id = bl.business_id " +
                 "WHERE b.owner_user_id = ? ORDER BY bl.created_at DESC", userId));
         return "business";
     }
 
+    // Register a business (Settings or My businesses): any signed-in user, for themselves (USER OWNS 0..n BUSINESS).
+    // The owner is always the session's user, never a value from the form. No new user or personal wallet is made.
     @PostMapping("/business")
     public String create(@SessionAttribute Long userId, @RequestParam String displayName,
-                         @RequestParam String legalName, @RequestParam(required = false) String industry) {
-        bank.createBusiness(userId, displayName, legalName, industry);
+                         @RequestParam String legalName, @RequestParam(required = false) String industry,
+                         RedirectAttributes redirect) {
+        if (displayName.isBlank() || legalName.isBlank()) {
+            throw new IllegalArgumentException("Enter the business name and legal name");
+        }
+        bank.createBusiness(userId, displayName.trim(), legalName.trim(),
+                industry == null || industry.isBlank() ? null : industry.trim());
+        redirect.addFlashAttribute("success", "Business " + displayName.trim() + " registered");
         return "redirect:/business";
     }
 
     @PostMapping("/business/{id}/bills")
     public String createBill(@SessionAttribute Long userId, @PathVariable Long id, @RequestParam String items) {
         Integer owned = db.queryForObject(
-                "SELECT COUNT(*) FROM business WHERE business_id = ? AND owner_user_id = ?", Integer.class, id, userId);
+                "SELECT COUNT(*) FROM business WHERE business_id = ? AND owner_user_id = ? AND status = 'active'",
+                Integer.class, id, userId);
         if (owned == 0) {
-            throw new IllegalStateException("This is not your business");
+            throw new IllegalStateException("This is not one of your active businesses");
         }
         bank.createBill(id, items);
         return "redirect:/business";
@@ -58,7 +69,8 @@ public class BusinessController {
 
     // ---------------------------------------------------------------- customer side
 
-    // The "Open bill" box in the menu: find the bill by its code.
+    // The "Open bill" dialog (round button in the menu): find the bill by its code.
+    // If no bill has this code, ErrorHandler sends the message back as "billError" and the dialog opens again.
     @GetMapping("/bill")
     public String findBill(@RequestParam String code) {
         List<Long> found = db.queryForList(
@@ -89,13 +101,24 @@ public class BusinessController {
     }
 
     // Claim (part of) an item: "I had this, I'll pay this much of it".
+    // Anyone signed in who has the bill (its code) may claim; the item must belong to THIS bill
+    // (bill_item.bill_id, the CONTAINS relationship), and the bill must still be open.
     @PostMapping("/bills/{id}/claim")
     public String claim(@SessionAttribute Long userId, @PathVariable Long id,
                         @RequestParam Long itemId, @RequestParam BigDecimal amount) {
-        String status = db.queryForObject("SELECT status FROM bill WHERE bill_id = ?", String.class, id);
-        if (!status.equals("open")) {
+        List<String> status = db.queryForList(
+                "SELECT bl.status FROM bill_item i JOIN bill bl ON bl.bill_id = i.bill_id " +
+                "WHERE i.item_id = ? AND i.bill_id = ?", String.class, itemId, id);
+        if (status.isEmpty()) {
+            throw new IllegalArgumentException("This item is not on this bill");
+        }
+        if (!status.get(0).equals("open")) {
             throw new IllegalStateException("Items can only be claimed while the bill is open");
         }
+        if (amount.signum() <= 0 || amount.stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException("Enter an amount above 0 with at most 2 decimals");
+        }
+        // (the trigger trg_bis_allocation_ins/upd stops claims above the item's total)
         // If I already claimed this item, change my amount instead of adding a second row.
         db.update("INSERT INTO bill_item_selection (user_id, item_id, allocated_amount) VALUES (?, ?, ?) " +
                   "ON DUPLICATE KEY UPDATE allocated_amount = ?", userId, itemId, amount, amount);
@@ -109,8 +132,10 @@ public class BusinessController {
     }
 
     @PostMapping("/bills/{id}/pay")
-    public String pay(@SessionAttribute Long userId, @SessionAttribute Long walletId, @PathVariable Long id) {
+    public String pay(@SessionAttribute Long userId, @SessionAttribute Long walletId, @PathVariable Long id,
+                      RedirectAttributes redirect) {
         bank.payBill(userId, walletId, id);
+        redirect.addFlashAttribute("success", "The bill is paid");
         return "redirect:/bills/" + id;
     }
 }

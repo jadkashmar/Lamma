@@ -1,53 +1,45 @@
 /* =====================================================================
    Lamma look, copied from the old JavaFX app (theme-light.css / lamma.css).
-   1. Colours        5. Cards and the blue "hero" card
-   2. Page layout    6. Lists, tables, badges
-   3. Sidebar menu   7. Sign-in page
-   4. Forms/buttons  8. Phones (bottom menu bar)
+   Light and dark mode, text size, contrast and motion are chosen in Settings (app.js).
+   1. Colours and themes        6. Lists, tables, badges, messages
+   2. Page layout               7. Sign-in page
+   3. Sidebar menu              8. Dialogs
+   4. Forms and buttons         9. Settings page
+   5. Cards and the hero card  10. Accessibility options
+                               11. Tablets and phones
    ===================================================================== */
 
-/* ---------- 1. Colours (change the look here) ---------- */
+/* ---------- 1. Colours and themes (change the look here) ----------
+   Every colour is written once as light-dark(LIGHT value, DARK value).
+   The browser picks one side from color-scheme:
+     "light dark" -> follow the computer's setting (default, "Same as my device")
+     "light" / "dark" -> chosen in Settings; app.js sets <html data-theme="...">        */
 :root {
-    --bg: #f3f5f9;
-    --surface: #ffffff;
-    --surface-2: #eef1f6;
-    --border: #e1e6ee;
-    --text: #0f172a;
-    --muted: #5d6779;
-    --primary: #2563eb;
-    --primary-hover: #1d4ed8;
-    --primary-soft: #e7eefd;
-    --hero: #1e3fae;
-    --hero-muted: #c9d6ff;
-    --success: #13804a;
-    --success-soft: #e3f4ea;
-    --danger: #c53030;
-    --danger-soft: #fdecec;
+    color-scheme: light dark;
+    --bg:            light-dark(#f3f5f9, #0a1020);
+    --surface:       light-dark(#ffffff, #111a2e);
+    --surface-2:     light-dark(#eef1f6, #18233b);
+    --border:        light-dark(#e1e6ee, #223150);
+    --text:          light-dark(#0f172a, #e7ecf5);
+    --muted:         light-dark(#5d6779, #94a0b8);
+    --primary:       light-dark(#2563eb, #4c8dff);
+    --primary-hover: light-dark(#1d4ed8, #6a9fff);
+    --primary-soft:  light-dark(#eef3fe, #142649);   /* a shade lighter/darker than the old app so blue text on it passes WCAG AA (4.5:1) */
+    --on-primary:    light-dark(#ffffff, #0a1020);   /* text on a --primary button (dark text in dark mode for contrast) */
+    --hero:          light-dark(#1e3fae, #1b3a7a);
+    --hero-muted:    light-dark(#c9d6ff, #b4c4ec);
+    --success:       light-dark(#0f7a45, #3fca8c);   /* light: a shade darker than the old app for WCAG AA on --success-soft */
+    --success-soft:  light-dark(#e3f4ea, #123326);
+    --danger:        light-dark(#c53030, #ff7a7a);
+    --danger-soft:   light-dark(#fdecec, #3a1820);
+    --focus:         var(--primary);
 }
-
-/* Dark theme: used automatically when the computer is in dark mode. */
-@media (prefers-color-scheme: dark) {
-    :root {
-        --bg: #0a1020;
-        --surface: #111a2e;
-        --surface-2: #18233b;
-        --border: #223150;
-        --text: #e7ecf5;
-        --muted: #94a0b8;
-        --primary: #4c8dff;
-        --primary-hover: #6a9fff;
-        --primary-soft: #19305a;
-        --hero: #1b3a7a;
-        --hero-muted: #b4c4ec;
-        --success: #3fca8c;
-        --success-soft: #123326;
-        --danger: #ff7a7a;
-        --danger-soft: #3a1820;
-    }
-}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
 
 /* ---------- 2. Page layout: sidebar on the left, page on the right ---------- */
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 body {
     margin: 0;
@@ -55,33 +47,39 @@ body {
     min-height: 100vh;
     background: var(--bg);
     color: var(--text);
-    font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+    /* rem = the browser's text size (16px by default), so "Larger text" and the browser setting scale everything */
+    font: 0.875rem/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 main {
     flex: 1;
-    max-width: 1100px;
-    padding: 28px 32px 48px;
+    min-width: 0;
+    width: 100%;
+    max-width: 1280px;   /* wide screens: use the space, but keep lines readable */
+    margin: 0 auto;
+    padding: 28px 40px 48px;
     display: flex;
     flex-direction: column;
     gap: 20px;
 }
 
-h1 { font-size: 22px; margin: 0; }
-h2 { font-size: 16px; margin: 0 0 10px; }
-h3 { font-size: 15px; margin: 0; }
+h1 { font-size: 1.375rem; margin: 0; }
+h2 { font-size: 1rem; margin: 0 0 10px; }
+h3 { font-size: 0.9375rem; margin: 0; }
 p  { margin: 0; }
 a  { color: var(--primary); text-decoration: none; }
 a:hover { text-decoration: underline; }
-small, .muted { color: var(--muted); font-size: 12px; }
+small, .muted { color: var(--muted); font-size: 0.75rem; }
+p.muted { font-size: inherit; }
 
 /* Cards placed next to each other; they wrap to a new line when there is no room. */
 .row  { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .row > * { flex: 1 1 260px; }
 .row > .wide { flex-grow: 2; }
-/* Two columns on Home: wallet on the left, activity on the right. */
-.columns { display: grid; grid-template-columns: 360px 1fr; gap: 24px; align-items: start; }
+/* Two columns on Home: wallet and actions on the left (2 parts), activity on the right (3 parts). */
+.columns { display: grid; grid-template-columns: minmax(320px, 2fr) 3fr; gap: 24px; align-items: start; }
 .stack { display: flex; flex-direction: column; gap: 16px; }
+.two-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
 svg { width: 20px; height: 20px; fill: currentColor; flex-shrink: 0; }
 
@@ -105,9 +103,9 @@ svg { width: 20px; height: 20px; fill: currentColor; flex-shrink: 0; }
     width: 40px; height: 40px;
     border-radius: 12px;
     background: var(--primary);
-    color: #fff;
+    color: var(--on-primary);
     display: grid; place-items: center;
-    font-size: 20px; font-weight: 800;
+    font-size: 1.25rem; font-weight: 800;
 }
 
 .sidebar nav { display: flex; flex-direction: column; gap: 4px; }
@@ -120,8 +118,21 @@ svg { width: 20px; height: 20px; fill: currentColor; flex-shrink: 0; }
 .sidebar nav a:hover  { background: var(--surface-2); text-decoration: none; }
 .sidebar nav a.active { background: var(--primary-soft); color: var(--primary); font-weight: 700; }
 
-.sidebar .bill-search { margin-top: auto; display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+/* Bottom of the sidebar: round "Open bill" button and Sign out */
+.sidebar-footer { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+.round-button {
+    width: 44px; height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--primary-soft);
+    color: var(--primary);
+}
+.round-button:hover { background: var(--primary); color: var(--on-primary); }
 .sidebar .logout { display: flex; align-items: center; gap: 12px; padding: 10px 14px; color: var(--muted); }
+
+/* "Skip to content": invisible until reached with the Tab key */
+.skip-link { position: absolute; left: -9999px; }
+.skip-link:focus { left: 12px; top: 12px; z-index: 100; background: var(--surface); padding: 8px 12px; border-radius: 8px; }
 
 /* ---------- 4. Forms and buttons ---------- */
 form { margin: 0; }
@@ -140,7 +151,22 @@ input, select, textarea {
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 form.inline input, form.inline select { width: auto; }
 input.short { width: 90px; }
-label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; color: var(--muted); }
+label > input, label > select, label > textarea { font-size: 0.875rem; }
+
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { font-size: 0.75rem; color: var(--muted); padding: 0; margin-bottom: 6px; }
+/* A choice drawn as a box: radio buttons and checkboxes with their text */
+.choice { display: flex; flex-direction: column; gap: 8px; }
+label.option {
+    flex-direction: row; align-items: center; gap: 10px;
+    font-size: 0.875rem; color: var(--text);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; cursor: pointer;
+}
+label.option:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+label.option input { width: auto; margin: 0; accent-color: var(--primary); }
+label.option span { display: flex; flex-direction: column; }
 
 button, .button {
     font: inherit;
@@ -150,18 +176,26 @@ button, .button {
     padding: 10px 16px;
     cursor: pointer;
     background: var(--primary);
-    color: #fff;
+    color: var(--on-primary);
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    transition: background-color 0.15s;
 }
 button:hover, .button:hover { background: var(--primary-hover); text-decoration: none; }
-/* light blue button, e.g. "Add Money" */
-button.secondary { background: var(--primary-soft); color: var(--primary); }
-button.secondary:hover { background: var(--border); }
-button.danger { background: var(--danger-soft); color: var(--danger); }
-button.small { padding: 5px 10px; font-size: 12px; }
+button:disabled { opacity: 0.6; cursor: wait; }
+/* light blue button, e.g. "Add money" */
+button.secondary, .button.secondary { background: var(--primary-soft); color: var(--primary); }
+button.secondary:hover, .button.secondary:hover { background: var(--border); }
+button.danger, .button.danger { background: var(--danger-soft); color: var(--danger); }
+button.small, .button.small { padding: 5px 10px; font-size: 0.75rem; }
 
-/* the big PIN box */
-input.pin { font-size: 22px; letter-spacing: 12px; text-align: center; font-weight: 700; }
+/* the PIN boxes: six subtle dots until you type */
+input.pin { font-size: 1.375rem; letter-spacing: 12px; text-align: center; font-weight: 700; }
+input.pin::placeholder { color: var(--muted); opacity: 0.5; }
+
+/* Keyboard focus: always visible (mouse clicks do not show it) */
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; } /* they have their own border */
+.hero :focus-visible { outline-color: #fff; }
 
 /* ---------- 5. Cards ---------- */
 .card {
@@ -173,9 +207,10 @@ input.pin { font-size: 22px; letter-spacing: 12px; text-align: center; font-weig
     flex-direction: column;
     gap: 10px;
 }
+.card h2 { margin: 0; }
 .card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card-title svg { color: var(--primary); }
-.amount-big { font-size: 24px; font-weight: 700; }
+.amount-big { font-size: 1.5rem; font-weight: 700; }
 .narrow { max-width: 440px; }
 
 /* The blue balance card */
@@ -188,11 +223,18 @@ input.pin { font-size: 22px; letter-spacing: 12px; text-align: center; font-weig
     flex-direction: column;
     gap: 6px;
 }
-.hero .card-title { font-weight: 700; font-size: 15px; }
-.hero .amount-big { font-size: 40px; font-weight: 700; line-height: 1.2; }
+.hero .card-title { font-weight: 700; font-size: 0.9375rem; }
+.hero h2 { margin: 0; font-size: inherit; }
+.hero .amount-big { font-size: 2.5rem; font-weight: 700; line-height: 1.2; }
 .hero small, .hero p { color: var(--hero-muted); }
 .hero .badge { background: rgba(255, 255, 255, 0.16); color: #fff; }
 .hero progress { width: 100%; height: 6px; accent-color: #fff; }
+/* Send money / Add money on the hero card: white and see-through buttons */
+.hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.hero-actions button { flex: 1 1 140px; background: #fff; color: var(--hero); }
+.hero-actions button:hover { background: #e7eefd; }
+.hero-actions button.secondary { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.hero-actions button.secondary:hover { background: rgba(255, 255, 255, 0.26); }
 
 /* Page header with avatar (Home) or back arrow (other pages) */
 .page-header { display: flex; align-items: center; gap: 12px; }
@@ -203,9 +245,9 @@ input.pin { font-size: 22px; letter-spacing: 12px; text-align: center; font-weig
     background: var(--primary-soft);
     color: var(--primary);
     display: grid; place-items: center;
-    font-weight: 700; font-size: 16px;
+    font-weight: 700; font-size: 1rem;
 }
-.icon-button { color: var(--muted); padding: 8px; border-radius: 10px; display: inline-flex; }
+.icon-button { color: var(--muted); padding: 8px; border-radius: 10px; display: inline-flex; background: none; }
 .icon-button:hover { background: var(--surface-2); }
 
 /* "2 invitations are waiting for you" */
@@ -234,11 +276,25 @@ progress { width: 100%; height: 6px; accent-color: var(--primary); }
     min-height: 150px;
     display: flex; flex-direction: column; justify-content: space-between;
 }
-.card-face .number { font-size: 18px; letter-spacing: 3px; font-weight: 600; }
+.card-face .number { font-size: 1.0625rem; letter-spacing: 1.5px; font-weight: 600; white-space: nowrap; }
 .card-face small { color: var(--hero-muted); }
 .card-face svg { color: #fff; }
+.card-face form { align-self: flex-end; }
+.card-face .card-action { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.card-face .card-action:hover { background: rgba(255, 255, 255, 0.26); }
+.card-face :focus-visible { outline-color: #fff; }
+/* the "Add card" tile next to the cards: same size, dashed border */
+.add-tile {
+    min-height: 150px;
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    background: transparent;
+    color: var(--primary);
+    font-size: 1rem;
+}
+.add-tile:hover { background: var(--primary-soft); border-color: var(--primary); }
 
-/* ---------- 6. Lists, tables, badges ---------- */
+/* ---------- 6. Lists, tables, badges, messages ---------- */
 /* One line of wallet history: icon, what happened, amount */
 .activity-row {
     display: flex; align-items: center; gap: 12px;
@@ -261,7 +317,7 @@ progress { width: 100%; height: 6px; accent-color: var(--primary); }
 
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-th { color: var(--muted); font-size: 12px; font-weight: 600; }
+th { color: var(--muted); font-size: 0.75rem; font-weight: 600; }
 tr:last-child td { border-bottom: 0; }
 td form { display: inline-flex; }
 .empty { color: var(--muted); text-align: center; padding: 18px; }
@@ -273,7 +329,7 @@ td form { display: inline-flex; }
     color: var(--muted);
     border-radius: 8px;
     padding: 2px 8px;
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 600;
     text-transform: capitalize;
 }
@@ -282,18 +338,81 @@ td form { display: inline-flex; }
 .badge.declined, .badge.expired, .badge.cancelled { background: var(--danger-soft); color: var(--danger); }
 
 .error {
-    background: var(--danger-soft);
-    color: var(--danger);
     border-radius: 12px;
     padding: 12px 14px;
     font-weight: 600;
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+/* the message gets focus after a form (app.js): no outline box needed, the colour box is the indicator */
+.error:focus { outline: none; }
+
+/* Toasts: floating in the top-right corner, so the page does not move (app.js adds and removes them) */
+.toasts {
+    position: fixed; top: 16px; right: 16px; z-index: 50;
+    width: min(380px, calc(100vw - 32px));
+    display: flex; flex-direction: column; gap: 10px;
+}
+.toast {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-left: 5px solid var(--primary);
+    border-radius: 12px;
+    padding: 10px 8px 10px 14px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+    font-weight: 600;
+    animation: toast-in 0.2s ease-out;
+}
+.toast-text { flex: 1; }
+.toast-icon { display: flex; color: var(--primary); }
+.toast.success { border-left-color: var(--success); }
+.toast.success .toast-icon { color: var(--success); }
+.toast.warning { border-left-color: light-dark(#b45309, #f5b454); }
+.toast.warning .toast-icon { color: light-dark(#b45309, #f5b454); }
+.toast.error { border-left-color: var(--danger); }
+.toast.error .toast-icon { color: var(--danger); }
+@keyframes toast-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+
+/* Notification bell (menu) and its dialog */
+.sidebar-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.bell { position: relative; }
+.bell-count {
+    position: absolute; top: 0; right: 0;
+    min-width: 18px; height: 18px; padding: 0 5px;
+    border-radius: 9px;
+    background: var(--danger); color: light-dark(#fff, #0a1020);
+    font-size: 0.6875rem; font-weight: 700; line-height: 18px; text-align: center;
+}
+dialog.notifications { width: min(460px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 48px)); }
+dialog.notifications[open] { display: flex; flex-direction: column; }
+dialog.notifications .mark-all { align-self: flex-end; margin: 8px 0; }
+.notification-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.notification-list li {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--border);
+    border-radius: 8px;
+}
+.notification-list li:last-child { border-bottom: 0; }
+.notification-list a { flex: 1; display: flex; flex-direction: column; color: var(--text); min-width: 0; }
+.notification-list a:hover { text-decoration: none; }
+.notification-list a:hover b { text-decoration: underline; }
+/* unread: blue dot and a light blue background (and a "Mark as read" button, so colour is not the only sign) */
+.notification-list li.unread { background: var(--primary-soft); }
+.notification-list li.unread b::before {
+    content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px;
+    border-radius: 50%; background: var(--primary); vertical-align: middle;
 }
 
 /* ---------- 7. Sign-in page ---------- */
 body.login-page { justify-content: center; align-items: center; padding: 24px; }
 .auth-card {
+    flex: 0 1 auto;
     width: 100%;
-    max-width: 440px;
+    max-width: 460px;
+    margin: 0;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 20px;
@@ -302,17 +421,64 @@ body.login-page { justify-content: center; align-items: center; padding: 24px; }
     flex-direction: column;
     gap: 14px;
 }
-.auth-card .brand { justify-content: center; font-size: 18px; }
+.auth-card .brand { justify-content: center; font-size: 1.125rem; }
 .auth-card h1 { text-align: center; }
-.auth-card > p { text-align: center; color: var(--muted); }
-details summary { cursor: pointer; color: var(--primary); font-weight: 600; text-align: center; padding: 6px; }
-details[open] summary { margin-bottom: 10px; }
+.auth-card .lead { text-align: center; color: var(--muted); }
+.auth-card .switch { text-align: center; color: var(--muted); }
+.auth-card .switch a { font-weight: 600; }
+.business-fields { border: 1px dashed var(--border); border-radius: 12px; padding: 12px; }
 
-/* ---------- 8. Phones: the menu becomes a bar at the bottom ---------- */
+/* ---------- 8. Dialogs (Send money, Add money, Open bill) ---------- */
+dialog {
+    width: min(440px, calc(100vw - 32px));
+    padding: 20px 22px;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+}
+dialog::backdrop { background: rgba(10, 16, 32, 0.55); }
+dialog[open] { animation: dialog-in 0.15s ease-out; }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dialog-header h2 { margin: 0; font-size: 1.125rem; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
+
+/* ---------- 9. Settings page ---------- */
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.settings-grid .button { align-self: flex-start; }
+
+/* ---------- 10. Accessibility options (Settings, app.js sets the attributes) ---------- */
+/* Larger text: everything is in rem, so making the root font bigger makes all text bigger */
+:root[data-text-size="large"] { font-size: 112.5%; }
+
+/* Increased contrast: darker grey text and stronger borders */
+:root[data-contrast="more"] {
+    --muted:  light-dark(#2f3747, #d2d9e6);
+    --border: light-dark(#7d889c, #6b7da0);
+}
+:root[data-contrast="more"] a { text-decoration: underline; }
+
+/* Reduced motion: from Settings, or from the computer's own setting */
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* ---------- 11. Tablets: Home becomes one column ---------- */
+@media (max-width: 1024px) {
+    main { padding: 24px 24px 48px; }
+    .columns { grid-template-columns: 1fr; }
+}
+
+/* ---------- Phones: the menu becomes a bar at the bottom ---------- */
 @media (max-width: 820px) {
     body { flex-direction: column; }
     main { padding: 16px 16px 96px; }
-    .columns { grid-template-columns: 1fr; }
+    .two-columns { grid-template-columns: 1fr; }
 
     .sidebar {
         width: auto; height: auto; position: static;
@@ -321,8 +487,10 @@ details[open] summary { margin-bottom: 10px; }
         padding: 10px 12px;
     }
     .brand { padding: 0; }
-    .sidebar .bill-search { margin: 0 0 0 auto; flex-direction: row; }
-    .sidebar .bill-search input { width: 90px; }
+    .sidebar-top { align-items: center; }
+    .toasts { top: auto; bottom: 84px; right: 16px; left: 16px; width: auto; } /* above the bottom menu bar */
+    .sidebar-footer { margin: 0 0 0 auto; padding: 0; }
+    .round-button { width: 40px; height: 40px; }
     .sidebar .logout { padding: 8px; }
     .sidebar .logout span { display: none; }
 
@@ -333,5 +501,7 @@ details[open] summary { margin-bottom: 10px; }
         border-top: 1px solid var(--border);
         padding: 6px 8px;
     }
-    .sidebar nav a { flex-direction: column; gap: 3px; padding: 6px 4px; font-size: 11px; }
+    .sidebar nav a { flex-direction: column; gap: 3px; padding: 6px 4px; font-size: 0.6875rem; }
+
+    .auth-card { padding: 24px 20px 20px; }
 }

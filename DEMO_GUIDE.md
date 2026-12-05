@@ -100,12 +100,12 @@ Lamma/
 | File | Purpose | Main methods |
 |---|---|---|
 | `LammaApplication.java` | Starts the embedded web server (Tomcat) on port 8080. | `main` |
-| `WebConfig.java` | Before every request: if the session has no `userId`, redirect to `/login`. `/login`, `/register`, `/style.css`, `/error` are allowed without signing in. | `addInterceptors` → `preHandle` |
-| `ErrorHandler.java` | Catches every exception thrown by a controller, takes the deepest cause's message (e.g. MySQL's "Check constraint ... is violated"), stores it as a flash attribute `error`, redirects to the `Referer` page. | `handle` |
-| `Rules.java` | Business-rule constants: PIN length, lockout, roles, QR validity, card number length, code lengths, history rows. | (constants only) |
-| `Bank.java` | Multi-table operations, each `@Transactional`. Also helpers. | `findUserByPhone`, `checkMember`, `checkRole`, `randomCode`, `lastInsertId`, `transfer`, `topUp`, `luhnValid`, `expireOldRequests`, `payRequest`, `acceptInvitation`, `addExpense`, `payExpense`, `createBusiness`, `createBill`, `startGroupCollection`, `payBill` |
-| `AccountController.java` | Sign in (PIN + lockout), register, sign out, Home page, add money, send money. | `loginPage`, `login`, `register`, `logout`, `home`, `topUp`, `transfer` |
-| `CardController.java` | Cards page; save a card (Luhn + expiry checks, stores last 4 digits only). | `page`, `add` |
+| `WebConfig.java` | Before every request: if the session has no `userId`, redirect to `/login` (`/login`, `/register`, `/style.css`, `/app.js`, `/error` are allowed without signing in); refuse a money form whose `formToken` was already used (see 4.19). After every shown page: add `notifications` (`Bank.notifications`) and `myUserId` for the bell. | `addInterceptors` → `preHandle`, `postHandle` |
+| `ErrorHandler.java` | Catches every exception thrown by a controller, takes the deepest cause's message (e.g. MySQL's "Check constraint ... is violated"), stores it as a flash attribute, redirects to the `Referer` page. The attribute is `error`, except for forms inside dialogs: `/register` → `registerError`, `/bill` → `billError`, `/transfer` → `sendError`, `/topup` → `addError`, `/cards` → `cardError` (the page shows the message inside that dialog and `app.js` opens it again). | `handle` |
+| `Rules.java` | Business-rule constants: PIN length, lockout, phone number pattern, roles, QR validity, card number length, code lengths, history rows. | (constants only) |
+| `Bank.java` | Multi-table operations, each `@Transactional`. Also helpers. | `cleanPhone`, `checkNewPhone`, `findUserByPhone`, `isBusinessAccount`, `checkBusinessAccount`, `myBusinesses`, `checkMember`, `checkRole`, `randomCode`, `lastInsertId`, `transfer`, `topUp`, `luhnValid`, `expireOldRequests`, `payRequest`, `acceptInvitation`, `addExpense`, `payExpense`, `registerBusinessAccount`, `createBusiness`, `createBill`, `startGroupCollection`, `payBill`, `notifications` |
+| `AccountController.java` | Sign in (PIN + lockout), create account (personal or business), sign out, Home page, add money, send money, Settings (name, phone number, PIN). | `pinAccepted`, `checkNewPin`, `loginPage`, `login`, `register`, `logout`, `home`, `topUp`, `transfer`, `settings`, `updateProfile`, `changePhone`, `changePin` |
+| `CardController.java` | Cards page; save a card (Luhn + expiry checks, stores last 4 digits only); remove an unused card. | `page`, `add`, `remove` |
 | `SharedWalletController.java` | Shared wallets: list, create, view, contribute, take money out, invite, accept/decline, change role, remove, leave, expenses. | `list`, `create`, `view`, `contribute`, `sendOut`, `invite`, `accept`, `decline`, `changeRole`, `remove`, `leave`, `addExpense`, `payExpense` |
 | `RequestController.java` | Payment requests to a person or as an open QR code; pay, decline, pay by code. | `page`, `create`, `pay`, `decline`, `payByCode` |
 | `BusinessController.java` | Businesses and bills (owner side), opening a bill by code, claiming items, group collection, paying. | `page`, `create`, `createBill`, `findBill`, `viewBill`, `claim`, `startGroupCollection`, `pay` |
@@ -115,15 +115,17 @@ Lamma/
 | File | Purpose |
 |---|---|
 | `application.properties` | MySQL URL/user/password, port 8080, session tracking by cookie. |
-| `static/style.css` | All styling. Colour variables at the top (`--primary`, `--hero`, ...); dark colours in `@media (prefers-color-scheme: dark)`; phone layout in `@media (max-width: 820px)`. |
-| `templates/layout.html` | Shared fragments: `head`, `menu(page)` (sidebar), `error` (red box), `history(rows)` (transaction list), and `icon-*` SVG icons. |
-| `templates/login.html` | Sign-in form → `POST /login`; register form inside `<details>` → `POST /register`. |
-| `templates/home.html` | Avatar header, "waiting for you" notice, balance card, Send money form → `POST /transfer`, Add money form → `POST /topup`, recent activity. |
-| `templates/cards.html` | Saved card pictures; Add a card form → `POST /cards`. |
-| `templates/shared-list.html` | Invitations (accept/decline), wallet tiles, New shared wallet form → `POST /shared`. |
+| `static/style.css` | All styling. Colour variables at the top, each written once as `light-dark(light value, dark value)` (`--primary`, `--hero`, ...); `<html data-theme="light/dark">` forces one side. Font sizes in `rem` so "Larger text" scales everything. Accessibility options in section 10; tablet/phone layout at the end. |
+| `static/app.js` | The only JavaScript: applies saved appearance/accessibility preferences (localStorage), opens/closes dialogs (`data-open`, `data-close`), reopens a dialog that came back with an error, checks the two PINs match (`data-same-as`), shows the business fields, asks before removing a card (`data-confirm`), disables a submit button after one click, shows toasts (`showToast`), and keeps the read/unread state of notifications (`setUpNotifications`). |
+| `templates/layout.html` | Shared fragments: `head`, `menu(page)` (sidebar with Home, Wallets, Requests, Settings, the round Open bill button and its dialog, the notification bell and its dialog, the toast area), `error` (red box), `form-token` (hidden token for money forms), `phone(number)` (shows XX XXX XXX), `history(rows)` (transaction list), and `icon-*` SVG icons. |
+| `templates/login.html` | Two views: Sign in → `POST /login`, or (`/login?view=register`) Create account with Personal/Business choice → `POST /register`. |
+| `templates/home.html` | Avatar header, balance card with Send money / Add money buttons, "waiting for you" notice, Your business (business accounts), recent activity, and the two dialogs: Send money → `POST /transfer`, Add money → `POST /topup`. |
+| `templates/settings.html` | Profile → `POST /settings/profile`, Phone number → `POST /settings/phone`, PIN → `POST /settings/pin`, link to Cards, link to Business (business accounts), Appearance and Accessibility (browser only), Sign out. |
+| `templates/cards.html` | Saved card pictures with Remove (unused cards) → `POST /cards/{id}/remove`; Add card tile opens the Add card dialog → `POST /cards`. |
+| `templates/shared-list.html` | Wallets page: invitations (accept/decline), my personal and business wallets, gifts for me (read only), shared wallet tiles, New shared wallet form → `POST /shared`. |
 | `templates/shared-wallet.html` | One wallet: balance card, Put money in, Take money out (owner/spender), Invite (owner), Members (role change/remove for owner), invited people, New expense, Expenses, History. |
 | `templates/requests.html` | Request money, Pay a QR code, "Sent to me" (Pay/Decline), "Sent by me". |
-| `templates/business.html` | My businesses, Issue bill, New business, bills table. |
+| `templates/business.html` | Business accounts only: my businesses, Issue bill, Register another business (opens `layout :: business-dialog`), bills table. |
 | `templates/bill.html` | Bill items with Claim forms, Pay it all, Start group collection, collection progress. |
 
 How a template gets its data: the controller does `model.addAttribute("wallets", db.queryForList(...))`, and the
@@ -188,7 +190,7 @@ user sees in the red error box (through `ErrorHandler`).
 
 | Procedure | Called from | Why a procedure |
 |---|---|---|
-| `sp_register_user(phone, first, last, pin, OUT id)` | `AccountController.register` | Creates the user **and** the personal wallet in one transaction (a user must always have a wallet). Hashes the PIN with `SHA2(CONCAT(p_phone, p_pin), 256)`. |
+| `sp_register_user(phone, first, last, pin, OUT id)` | `AccountController.register` (personal accounts) | Creates the user **and** the personal wallet in one transaction (a user must always have a wallet). Hashes the PIN with `SHA2(CONCAT(p_phone, p_pin), 256)`. |
 | `sp_create_shared_wallet(owner, name, purpose, description, target, gift, OUT id)` | `SharedWalletController.create` | Creates `wallet` + `shared_wallet` + the owner's `shared_wallet_member` row together. |
 
 Both use `DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;`: if any insert fails, undo
@@ -205,6 +207,8 @@ everything and pass the error on to Java.
 
 8 categories, and 3 users (all with PIN `123456`): `0790000001` Ahmad Saleh, `0790000002` Lina Haddad,
 `0790000003` Omar Khalil. Their personal wallets are wallet 1, 2, 3.
+These are older 10-digit numbers: they still sign in and receive money, but new accounts must use an
+8-digit Lebanese mobile number (`Rules.PHONE_PATTERN`, e.g. `71 234 567`).
 
 ---
 
@@ -212,20 +216,25 @@ everything and pass the error on to Java.
 
 Format: **page/form → URL → controller method → Bank method → SQL → result**.
 
-### 4.1 Register
-`login.html` (form inside `<details>`) → `POST /register` → `AccountController.register`
-1. Checks the PIN length/digits against `Rules.PIN_LENGTH`.
-2. `CALL sp_register_user(?, ?, ?, ?, @new_user_id)` creates the `user` row (with `pin_hash`) and a `wallet` row (type personal).
-3. Calls `login(...)` to sign straight in.
-- A duplicate phone fails on `uq_user_phone` → error box.
+### 4.1 Create account (personal or business)
+`login.html?view=register` → `POST /register` → `AccountController.register`
+1. `Bank.cleanPhone` removes spaces/dashes ("71 234-567" → "71234567"); `Bank.checkNewPhone` checks it against `Rules.PHONE_PATTERN`: 8 digits starting with a Lebanese mobile prefix (03, 70, 71, 76, 78, 79, 81). The phone is a `VARCHAR`/`String`, so the 0 of 03 is kept.
+2. `checkNewPin`: exactly `Rules.PIN_LENGTH` digits, and `pin` equals `pinConfirm` (the browser checks the same thing first, `app.js` `data-same-as`).
+3. Business account: business name and legal name are required (and not longer than the columns) *before* anything is saved.
+4. `SELECT COUNT(*) FROM user WHERE phone = ?` → "already has an account" (instead of the raw `uq_user_phone` error).
+5. Personal: `CALL sp_register_user(?, ?, ?, ?, @new_user_id)` creates the `user` row (with `pin_hash`) and a `wallet` row (type personal).
+6. Personal + Business (the form shows "Owner details" above the name fields): `Bank.registerBusinessAccount` (`@Transactional`) inserts the user and personal wallet (the same two INSERTs as the procedure), then `createBusiness` (business wallet + business), all in **one** transaction: if any insert fails, nothing is kept. The procedure cannot be used here because its own `START TRANSACTION ... COMMIT` would commit the user before the business exists (MySQL commits an open transaction when a new one starts).
+7. Calls `login(...)` to sign straight in.
+- **Account type** has no column: in the CDM a USER OWNS (0,n) BUSINESS, so a *business account* is a user who owns at least one business (`Bank.isBusinessAccount` → `SELECT COUNT(*) FROM business WHERE owner_user_id = ?`). `BusinessController.page` calls `Bank.checkBusinessAccount`, so a personal account opening `/business` directly gets "Only business accounts can manage businesses". Registering a business (4.16) is open to every signed-in user.
+- Errors go to `registerError`, so they appear in the Create account view and never in the Sign in view.
 
 ### 4.2 Sign in with PIN and lockout
 `login.html` → `POST /login` → `AccountController.login`
-1. `bank.findUserByPhone(phone)` → `SELECT u.*, w.wallet_id FROM user u JOIN wallet w ...` (throws "No user with phone X").
-2. Locked? `SELECT COUNT(*) FROM user WHERE user_id = ? AND locked_until > NOW()`.
+1. `bank.findUserByPhone(phone)` (cleans the phone first) → `SELECT u.*, w.wallet_id FROM user u JOIN wallet w ...`. No format check here, so older numbers still sign in. If there is no such user, the error is the same message as for a wrong PIN and for a locked account ("Invalid phone number or PIN. After 5 wrong PINs, sign-in is blocked for 5 minutes."), so the page does not tell anyone which phone numbers have an account.
+2. `pinAccepted(userId, pin)` (also used by Settings). Locked? `SELECT COUNT(*) FROM user WHERE user_id = ? AND locked_until > NOW()` → refuse.
 3. PIN correct? `SELECT COUNT(*) FROM user WHERE user_id = ? AND pin_hash = SHA2(CONCAT(phone, ?), 256)`. MySQL hashes the typed PIN the same way the procedure did and compares hashes.
-4. Wrong: add 1 to `failed_pin_attempts`. At `Rules.MAX_WRONG_PIN_ATTEMPTS`: set `locked_until = NOW() + INTERVAL ? MINUTE` (`Rules.LOCK_MINUTES`) and reset the counter.
-5. Right: reset counter and lock, then `session.setAttribute("userId", ...)` and `("walletId", ...)`, then redirect to `/`.
+4. Wrong: `UPDATE user SET failed_pin_attempts = failed_pin_attempts + 1`, then `UPDATE user SET failed_pin_attempts = 0, locked_until = NOW() + INTERVAL ? MINUTE WHERE user_id = ? AND failed_pin_attempts >= ?` (locks at `Rules.MAX_WRONG_PIN_ATTEMPTS` for `Rules.LOCK_MINUTES`).
+5. Right: reset counter and lock, then `session.setAttribute("userId", ...)`, `("walletId", ...)` and an empty `usedFormTokens` set (4.19), then redirect to `/`.
 
 ### 4.3 Sign out
 Sidebar "Sign out" link → `GET /logout` → `AccountController.logout` → `session.invalidate()`.
@@ -236,27 +245,40 @@ Sidebar "Sign out" link → `GET /logout` → `AccountController.logout` → `se
 (pending requests where I am `payer_id`, pending invitations for me). Template: `home.html`.
 
 ### 4.5 Add money (top-up), cash or card
-`home.html` "Add money" → `POST /topup` (amount, cardId: empty = cash) → `AccountController.topUp`
+`home.html` "Add money" button opens the `add-dialog` (`app.js`) → `POST /topup` (amount, cardId: empty = cash) → `AccountController.topUp`
 1. If a card was picked, checks it belongs to me (`SELECT COUNT(*) FROM payment_card WHERE card_id = ? AND user_id = ?`).
 2. `Bank.topUp` (`@Transactional`): calls `transfer(null, walletId, amount, "top_up", null)`, then sets `transaction.card_id`.
+3. Flash `success` "Added $X to your wallet" (shown as a toast, 4.18), redirect to `/`: the page loads again with the new balance and history. On an error the flash is `addError` and the dialog opens again with the message.
 
 ### 4.6 Send money
-`home.html` "Send money" → `POST /transfer` → `AccountController.transfer`
-1. `findUserByPhone` gives the receiver's wallet.
+`home.html` "Send money" button opens the `send-dialog` → `POST /transfer` → `AccountController.transfer`
+1. `findUserByPhone` gives the receiver's wallet. My own phone → "You cannot send money to yourself" (the CHECK `chk_transaction_not_self` would also stop it).
 2. `Bank.transfer(myWallet, theirWallet, amount, "transfer", categoryId)`:
+   - amount must be > 0 and have at most 2 decimals (the column is `DECIMAL(14,2)`).
    - `UPDATE wallet SET balance = balance - ? WHERE wallet_id = ? AND balance >= ?`. If 0 rows changed → "Not enough balance" (rollback).
    - `UPDATE wallet SET balance = balance + ? WHERE wallet_id = ?`
    - `INSERT INTO transaction (...) VALUES (..., 'completed', NOW())` with reference `"TX" + randomCode(...)`.
-- Sending to yourself fails on `chk_transaction_not_self`.
+3. Flash `success` "Sent $X to Name" (toast), redirect to `/`. Errors → `sendError`, shown inside the reopened dialog.
+- Double submit: `app.js` disables the submit button right after the first click, the redirect after POST means a page refresh does not send the form again, and the server refuses a reused `formToken` (4.19).
+
+### 4.6b Settings
+`settings.html` → `AccountController.settings` loads only `first_name, last_name, phone` (never `pin_hash`), the number of cards and `isBusinessAccount`.
+- Name: `POST /settings/profile` → `UPDATE user SET first_name = ?, last_name = ?`.
+- PIN: `POST /settings/pin` → current PIN must match (`pinAccepted`: wrong PINs here count towards the same lockout as sign-in, so Settings cannot be used to guess a PIN), new PIN checked by `checkNewPin`, `UPDATE user SET pin_hash = SHA2(CONCAT(phone, ?), 256)`.
+- Phone: `POST /settings/phone` → new number must pass `Bank.checkNewPhone`; current PIN must match (`pinAccepted`); the hash contains the phone, so it is recomputed: `UPDATE user SET phone = ?, pin_hash = SHA2(CONCAT(?, ?), 256)`.
+- Appearance (Light / Dark / Same as my device) and Accessibility (Larger text, Increased contrast, Reduce motion) are saved in the browser's `localStorage` by `app.js`, not in the database: no table or column is needed for them. `app.js` runs in `<head>` and sets `<html data-theme=... data-text-size=...>` before the page is drawn, so the theme never flashes.
 
 ### 4.7 Cards
-`cards.html` → `POST /cards` → `CardController.add`: removes spaces; checks length (`Rules.CARD_NUMBER_MIN_DIGITS`/`MAX`),
+`cards.html` "Add card" tile opens `card-dialog` → `POST /cards` → `CardController.add` (errors → `cardError`, inside the reopened dialog): removes spaces/dashes; checks length (`Rules.CARD_NUMBER_MIN_DIGITS`/`MAX`),
 digits only, `Bank.luhnValid`; expiry not in the past (`YearMonth`); brand from first digit (4 = visa, 5 = mastercard);
-`INSERT INTO payment_card (..., last_four, ...)`. The full number is never stored.
+`INSERT INTO payment_card (..., last_four, ...)`. The full number is never stored. Toast "Card ending in 4242 saved".
+- Remove: `POST /cards/{id}/remove` → `CardController.remove`: must be my card (`... WHERE card_id = ? AND user_id = ?`); a card used for a top-up (`SELECT COUNT(*) FROM transaction WHERE card_id = ?`) is **kept**, because `transaction.card_id` references it (FUNDED_BY, no ON DELETE rule) and removing it would break that history; otherwise the row is deleted. The page shows Remove only for unused cards (`times_used`).
+- Card nicknames are not possible yet: `payment_card` has no nickname column (see the Phase 2 report).
 
 ### 4.8 Create a shared wallet
 `shared-list.html` → `POST /shared` → `SharedWalletController.create`: a gift recipient is only allowed for purpose
 'gift' (Java check; the database also has `chk_shared_wallet_gift`) → `CALL sp_create_shared_wallet(...)`.
+- Gift recipient: is not a member, so cannot open the wallet or move its money. The Wallets page shows them a read-only "Gifts for you" tile (name, balance, who started it): `SharedWalletController.list`, `... WHERE s.gift_recipient_id = ?`.
 
 ### 4.9 View a shared wallet
 `GET /shared/{id}` → `SharedWalletController.view`: `bank.checkMember` (also returns my role → `myRole` in the
@@ -294,12 +316,32 @@ The template shows or hides forms by role, e.g. `th:if="${myRole == 'owner'}"` o
 - Expiry: `Bank.expireOldRequests` runs at the start of `RequestController.page`, `AccountController.home` and `Bank.payRequest`.
 
 ### 4.16 Businesses and bills
-- Create business: `business.html` → `POST /business` → `Bank.createBusiness`: `INSERT INTO wallet (..., 'business')`, `LAST_INSERT_ID()`, `INSERT INTO business (..., 'active')`.
-- Issue bill: `POST /business/{id}/bills` → `BusinessController.createBill` (checks I own the business) → `Bank.createBill`: parses lines `name, quantity, price`, totals them, inserts `bill` with `randomCode(Rules.BILL_CODE_LENGTH)`, then each `bill_item`.
-- Open bill: sidebar "Open bill" form → `GET /bill?code=...` → `BusinessController.findBill` → redirect to `/bills/{id}` → `viewBill` (items with `SUM` of claims and `GROUP_CONCAT` of who claimed).
-- Claim: `POST /bills/{id}/claim` → `BusinessController.claim`: only while open; `INSERT ... ON DUPLICATE KEY UPDATE` (claiming again changes my amount). Over-claiming is blocked by trigger `trg_bis_allocation_ins/upd`.
-- Group collection: `POST /bills/{id}/collect` → `Bank.startGroupCollection`: lock bill, must be open, create a shared wallet (purpose `bill_split`) with me as owner, add every other claimer as contributor (`INSERT ... SELECT DISTINCT`), set bill to 'collecting'.
-- Pay: `POST /bills/{id}/pay` → `Bank.payBill`: lock bill; if collecting, pay from the group wallet (only `ROLES_THAT_CAN_SPEND`), else from my wallet; `transfer(..., "bill_payment", ...)` to the business wallet; status 'paid'.
+- Who: managing (the page, issuing bills) is for owners only: `BusinessController.page` calls `Bank.checkBusinessAccount`, `createBill` checks `owner_user_id = ?` for that business. Registering a business is open to every signed-in user.
+- Register a business: on Create account (Personal + Business), or later from Settings → Register a business (or My businesses → Register another business). Both open the same dialog (`layout :: business-dialog`, errors → `businessError`) → `POST /business` → `BusinessController.create` (owner = the session's `userId`; no new user or personal wallet) → `Bank.createBusiness` (`@Transactional`, both inserts or none): `INSERT INTO wallet (..., 'business')`, `LAST_INSERT_ID()`, `INSERT INTO business (..., 'active')`.
+- Issue bill: `POST /business/{id}/bills` → `BusinessController.createBill` (checks I own the business and it is `active`) → `Bank.createBill`: parses lines `name, quantity, price`, totals them, inserts `bill` with `randomCode(Rules.BILL_CODE_LENGTH)`, then each `bill_item`.
+- Open bill: round receipt button at the bottom of the menu → `bill-dialog` (in `layout.html`) → `GET /bill?code=...` → `BusinessController.findBill` → redirect to `/bills/{id}` → `viewBill` (items with `SUM` of claims and `GROUP_CONCAT` of who claimed). A wrong code comes back as `billError` and the dialog opens again on the same page.
+- Claim: `POST /bills/{id}/claim` → `BusinessController.claim`: the item must be on **this** bill (`SELECT bl.status FROM bill_item i JOIN bill bl ON bl.bill_id = i.bill_id WHERE i.item_id = ? AND i.bill_id = ?`), the bill must be open, the amount > 0 with at most 2 decimals; `INSERT ... ON DUPLICATE KEY UPDATE` (claiming again changes my amount). Over-claiming is blocked by trigger `trg_bis_allocation_ins/upd`.
+- Group collection: `POST /bills/{id}/collect` → `Bank.startGroupCollection`: lock bill, must be open, create a shared wallet (purpose `bill_split`) with me as owner, add every other claimer as contributor (`INSERT ... SELECT DISTINCT`), set bill to 'collecting'. It does not `CALL sp_create_shared_wallet`: that procedure COMMITs on its own, which would end this transaction half way.
+- Pay: `POST /bills/{id}/pay` → `Bank.payBill`: lock bill; only `open` or `collecting` bills can be paid (`paid` and `cancelled` are refused before any UPDATE, so nothing changes); if collecting, pay from the group wallet (only `ROLES_THAT_CAN_SPEND`), else from my wallet; `transfer(..., "bill_payment", ...)` to the business wallet; status 'paid'.
+
+### 4.18 Activity, notifications and toasts (three different things)
+- **Activity** (Home → Recent activity, shared wallet History): real money movements, the rows of `transaction` through the view `v_wallet_activity`. No read/unread.
+- **Notifications** (bell at the top of the menu, every page): `Bank.notifications(userId, walletId)` is one SQL `UNION ALL` of six SELECTs over existing rows, newest first (`Rules.NOTIFICATION_ROWS`). There is no notification table:
+  1. `transaction`: money sent to my personal wallet (`transfer`) and bills paid to my business wallets (`bill_payment`), date `created_at`;
+  2. `payment_request` where I am `payer_id` and status `pending` (also my share of an expense), date `created_at`;
+  3. `payment_request` I created that are `paid`/`declined`, date `responded_at`;
+  4. `shared_wallet_invitation` for me that are `pending`, date `created_at`;
+  5. invitations I sent that were `accepted`/`declined`, date `responded_at`;
+  6. gift wallets for me (`shared_wallet.gift_recipient_id`), date = the owner's `shared_wallet_member.joined_at`.
+  `WebConfig.postHandle` puts the list on every page; `layout.html` shows it in `notifications-dialog`. Each row has a stable `id` such as `tx-15` or `request-declined-7`. **Read/unread is stored only in the browser**: `app.js` keeps `localStorage["lamma-read-<user id>"] = ["tx-15", ...]`, so two users on one computer have separate lists. Opening a notification only follows its link; it never pays, accepts or changes a row. Not available because the database keeps no history for them: when a request expired, when a member was removed, role changes.
+- **Toasts**: a controller adds `redirect.addFlashAttribute("success", "Card saved")` (or `"info"`); `layout.html` puts it in `<template data-toast="success">`; `app.js` `showToast` shows it top-right (bottom on phones) in an `aria-live` area, removes success/info after 5 s (paused while hovered or focused), and has a close button. Form errors are **not** toasts: they stay in the form or dialog (`error`, `sendError`, ...).
+
+### 4.19 No double submit on the server
+Money forms (Send money, Add money, Request money, Put money in, Take money out, New expense) include
+`<input th:replace="~{layout :: form-token}">`: a hidden `formToken` with a random value, new every time the page is drawn.
+`WebConfig.preHandle` adds it to the session's `usedFormTokens` set; if it was already there, the request is refused
+("This form was already sent..."), shown in the form's dialog. A second transfer of the same amount from a freshly opened
+form has a new token, so it is allowed. Paying a request, a bill or an expense is protected by its status instead (`FOR UPDATE` + "already paid").
 
 ### 4.17 Errors
 Any exception → `ErrorHandler.handle` → `redirect:` + Referer with flash attribute `error` → every page shows
@@ -769,7 +811,7 @@ Use a second browser (or a private window) for the second user, so both stay sig
 | 13 | Omar | Requests → Request money, phone empty, 5, "Coffee" | QR code shown in "Sent by me" |
 | 14 | Ahmad | Requests → Pay a QR code with Omar's code | Ahmad $20.00, Omar $40.00 |
 | 15 | Ahmad | Business → New business "Blue Cafe", "Blue Cafe LLC", Restaurant; Issue bill `Burger, 2, 4.50` / `Juice, 2, 2.00` | Bill total $13.00, code shown |
-| 16 | Lina | Open bill (sidebar) with the code; Claim Burger 4.50 and Juice 2.00 | |
+| 16 | Lina | Open bill (round receipt button in the menu) with the code; Claim Burger 4.50 and Juice 2.00 | |
 | 17 | Omar | Open the bill; Claim Burger 4.50 and Juice 2.00 | Items fully claimed |
 | 18 | Lina | Start group collection | New wallet "Bill <code>": Lina owner, Omar contributor |
 | 19 | Lina | Home → Add money 20 (Cash); bill wallet → Put money in 6.50 | |

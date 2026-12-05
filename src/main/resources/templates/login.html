@@ -1,36 +1,100 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body class="login-page">
-<div class="auth-card">
-    <div class="brand"><span class="brand-mark">L</span>LAMMA</div>
-    <h1>Sign in</h1>
-    <p>Wallets, transfers and shared expenses.</p>
-    <p th:replace="~{layout :: error}"></p>
+<!-- Two views on one page. /login shows Sign in; /login?view=register shows Create account
+     (AccountController.loginPage puts "view" in the model). A failed registration comes back with
+     registerError, so it also shows Create account. Only one form is on the page at a time. -->
+<main id="main" class="auth-card"
+      th:with="showRegister=${view == 'register' or registerError != null}">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">L</span>LAMMA</div>
 
-    <form method="post" action="/login" class="stack">
-        <label>Phone number
-            <input name="phone" placeholder="07XXXXXXXX" required>
-        </label>
-        <label>6-digit PIN
-            <input name="pin" class="pin" type="password" inputmode="numeric"
-                   pattern="[0-9]{6}" maxlength="6" placeholder="••••••" required>
-        </label>
-        <button>Sign in</button>
-    </form>
+    <!-- ===================== Sign in ===================== -->
+    <section class="stack" th:unless="${showRegister}" aria-labelledby="signin-title">
+        <h1 id="signin-title">Sign in</h1>
+        <p class="lead">Wallets, transfers and shared expenses.</p>
+        <p th:replace="~{layout :: error}"></p>
 
-    <!-- <details> opens and closes by itself, no JavaScript needed -->
-    <details>
-        <summary>New to Lamma? Create an account</summary>
-        <form method="post" action="/register" class="stack">
-            <input name="phone" placeholder="Phone number" required>
-            <input name="firstName" placeholder="First name" required>
-            <input name="lastName" placeholder="Last name" required>
-            <input name="pin" class="pin" type="password" inputmode="numeric"
-                   pattern="[0-9]{6}" maxlength="6" placeholder="Choose a PIN" required>
-            <button class="secondary">Create account</button>
+        <form method="post" action="/login" class="stack">
+            <!-- any stored number (older accounts too); new numbers use Rules.PHONE_PATTERN below -->
+            <label>Phone number
+                <input name="phone" type="tel" inputmode="numeric" autocomplete="tel"
+                       pattern="[0-9 \-]{8,12}" maxlength="12" placeholder="71 234 567" title="Phone number, e.g. 71 234 567" required>
+            </label>
+            <label>6-digit PIN
+                <input name="pin" class="pin" type="password" inputmode="numeric" autocomplete="current-password"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="••••••" title="6 digits" required>
+            </label>
+            <button>Sign in</button>
         </form>
-    </details>
-</div>
+        <p class="switch">New to Lamma? <a href="/login?view=register">Create an account</a></p>
+    </section>
+
+    <!-- ===================== Create account ===================== -->
+    <section class="stack" th:if="${showRegister}" aria-labelledby="register-title">
+        <h1 id="register-title">Create account</h1>
+        <p class="error" role="alert" tabindex="-1" th:if="${registerError}" th:text="${registerError}"></p>
+
+        <!-- POST /register -> AccountController.register -->
+        <form method="post" action="/register" class="stack" id="register-form">
+            <fieldset class="choice">
+                <legend>Account type</legend>
+                <label class="option">
+                    <input type="radio" name="accountType" value="personal" checked>
+                    <span><b>Personal</b><small>Send, receive and share money</small></span>
+                </label>
+                <label class="option">
+                    <input type="radio" name="accountType" value="business">
+                    <span><b>Personal + Business</b><small>Your personal account and a business linked to it, to issue bills</small></span>
+                </label>
+            </fieldset>
+
+            <!-- Shown only for Personal + Business (app.js): the next fields are about the owner -->
+            <h2 class="owner-heading" hidden>Owner details</h2>
+
+            <div class="two-columns">
+                <label>First name
+                    <input name="firstName" autocomplete="given-name" maxlength="50" required>
+                </label>
+                <label>Last name
+                    <input name="lastName" autocomplete="family-name" maxlength="50" required>
+                </label>
+            </div>
+            <label>Phone number
+                <input name="phone" type="tel" inputmode="numeric" autocomplete="tel"
+                       pattern="(03|70|71|76|78|79|81)[ \-]?[0-9]{3}[ \-]?[0-9]{3}" maxlength="10" placeholder="71 234 567"
+                       title="8-digit Lebanese mobile number, e.g. 71 234 567" required>
+            </label>
+
+            <!-- Shown only for a business account (app.js). While hidden it is also disabled,
+                 so its fields are not required and not sent. These are the BUSINESS columns. -->
+            <fieldset class="business-fields stack" hidden disabled>
+                <legend>Business details</legend>
+                <label>Business name (shown to customers)
+                    <input name="businessName" maxlength="100" required>
+                </label>
+                <label>Legal name
+                    <input name="legalName" maxlength="150" required>
+                </label>
+                <label>Industry (optional)
+                    <input name="industry" maxlength="50" placeholder="e.g. Restaurant">
+                </label>
+            </fieldset>
+
+            <label>Choose a 6-digit PIN
+                <input name="pin" class="pin" type="password" inputmode="numeric" autocomplete="new-password"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="••••••" title="6 digits" required>
+            </label>
+            <!-- data-same-as: app.js checks that it matches the "pin" field -->
+            <label>Confirm PIN
+                <input name="pinConfirm" class="pin" type="password" inputmode="numeric" autocomplete="new-password"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="••••••" title="6 digits" required
+                       data-same-as="pin">
+            </label>
+            <button>Create account</button>
+        </form>
+        <p class="switch">Already have an account? <a href="/login">Sign in</a></p>
+    </section>
+</main>
 </body>
 </html>

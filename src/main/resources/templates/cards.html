@@ -1,10 +1,13 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
-<aside th:replace="~{layout :: menu('cards')}"></aside>
-<main>
-    <h1>My cards</h1>
+<aside th:replace="~{layout :: menu('settings')}"></aside>
+<main id="main">
+    <div class="page-header">
+        <a href="/settings" class="icon-button" title="Back to Settings" aria-label="Back to Settings"><svg th:replace="~{layout :: icon-back}"></svg></a>
+        <h1 class="grow">My cards</h1>
+    </div>
     <p>Saved cards are used to add money to your wallet (Home → Add money).</p>
     <p th:replace="~{layout :: error}"></p>
 
@@ -15,25 +18,51 @@
                 <b th:text="${#strings.capitalize(c.brand)}"></b>
                 <svg th:replace="~{layout :: icon-card}"></svg>
             </div>
-            <div class="number" th:text="${'•••• •••• •••• ' + c.last_four}"></div>
+            <div class="number" th:text="${'•••• •••• •••• ' + c.last_four}"
+                 th:attr="aria-label=${'Card ending in ' + c.last_four}"></div>
             <div class="card-title">
                 <small th:text="${c.holder_name}"></small>
-                <small th:text="${c.expiry_month + '/' + c.expiry_year}"></small>
+                <small th:text="${'Expires ' + c.expiry_month + '/' + c.expiry_year}"></small>
             </div>
+            <!-- POST /cards/{id}/remove -> CardController.remove. A card used for a top-up is kept (transaction.card_id). -->
+            <form method="post" th:action="@{/cards/{id}/remove(id=${c.card_id})}" th:if="${c.times_used == 0}"
+                  data-confirm="Remove this card?">
+                <button class="small card-action" th:attr="aria-label=${'Remove card ending in ' + c.last_four}">Remove</button>
+            </form>
+            <small th:unless="${c.times_used == 0}">Used to add money, so it is kept with your history</small>
         </div>
-        <p class="card empty" th:if="${cards.isEmpty()}">No cards saved yet</p>
+
+        <!-- Add card: opens the dialog below (data-open, app.js) -->
+        <button type="button" class="add-tile" data-open="card-dialog">
+            <svg th:replace="~{layout :: icon-add}"></svg>Add card
+        </button>
     </div>
 
-    <form method="post" action="/cards" class="card narrow">
-        <h3>Add a card</h3>
-        <input name="holderName" placeholder="Name on card" required>
-        <input name="number" inputmode="numeric" placeholder="Card number, e.g. 4242 4242 4242 4242" required>
-        <label>Expiry date
-            <input name="expiry" type="month" required>
-        </label>
-        <small>Simulated: no money is taken from the card. The number is checked with the Luhn formula.</small>
-        <button><svg th:replace="~{layout :: icon-add}"></svg>Save card</button>
-    </form>
+    <!-- Add card dialog -> POST /cards -> CardController.add.
+         If it fails, the page comes back with cardError and this dialog opens again with the message. -->
+    <dialog id="card-dialog" aria-labelledby="add-card-title">
+        <form method="post" action="/cards" class="stack">
+            <div class="dialog-header">
+                <h2 id="add-card-title">Add a card</h2>
+                <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <p class="error" role="alert" tabindex="-1" th:if="${cardError}" th:text="${cardError}"></p>
+            <label>Name on card
+                <input name="holderName" maxlength="100" autocomplete="off" autofocus required>
+            </label>
+            <label>Card number
+                <input name="number" inputmode="numeric" autocomplete="off" maxlength="23" placeholder="e.g. 4242 4242 4242 4242" required>
+            </label>
+            <label>Expiry date
+                <input name="expiry" type="month" required>
+            </label>
+            <small>Simulated: no money is taken from the card. The number is checked with the Luhn formula.</small>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" data-close>Cancel</button>
+                <button><svg th:replace="~{layout :: icon-add}"></svg>Save card</button>
+            </div>
+        </form>
+    </dialog>
 </main>
 </body>
 </html>

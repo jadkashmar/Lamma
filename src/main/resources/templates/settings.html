@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head}"></head>
+<body>
+<aside th:replace="~{layout :: menu('settings')}"></aside>
+<main id="main">
+    <h1>Settings</h1>
+    <p th:replace="~{layout :: error}"></p>
+
+    <div class="settings-grid">
+        <!-- ---------- Account (saved in the database: AccountController /settings/...) ---------- -->
+        <form method="post" action="/settings/profile" class="card" aria-labelledby="profile-title">
+            <h2 id="profile-title">Profile</h2>
+            <label>First name
+                <input name="firstName" autocomplete="given-name" maxlength="50" required th:value="${user.first_name}">
+            </label>
+            <label>Last name
+                <input name="lastName" autocomplete="family-name" maxlength="50" required th:value="${user.last_name}">
+            </label>
+            <button>Save name</button>
+        </form>
+
+        <form method="post" action="/settings/phone" class="card" aria-labelledby="phone-title">
+            <h2 id="phone-title">Phone number</h2>
+            <p class="muted">You sign in with <b th:replace="~{layout :: phone(${user.phone})}"></b>.</p>
+            <label>New phone number
+                <input name="newPhone" type="tel" inputmode="numeric" autocomplete="tel"
+                       pattern="(03|70|71|76|78|79|81)[ \-]?[0-9]{3}[ \-]?[0-9]{3}" maxlength="10" placeholder="71 234 567"
+                       title="8-digit Lebanese mobile number, e.g. 71 234 567" required>
+            </label>
+            <label>Your current PIN
+                <input name="pin" class="pin" type="password" inputmode="numeric" autocomplete="current-password"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="••••••" title="6 digits" required>
+            </label>
+            <button>Change phone number</button>
+        </form>
+
+        <form method="post" action="/settings/pin" class="card" aria-labelledby="pin-title">
+            <h2 id="pin-title">PIN</h2>
+            <label>Current PIN
+                <input name="currentPin" class="pin" type="password" inputmode="numeric" autocomplete="current-password"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="••••••" title="6 digits" required>
+            </label>
+            <label>New 6-digit PIN
+                <input name="pin" class="pin" type="password" inputmode="numeric" autocomplete="new-password"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="••••••" title="6 digits" required>
+            </label>
+            <label>Confirm new PIN
+                <input name="pinConfirm" class="pin" type="password" inputmode="numeric" autocomplete="new-password"
+                       pattern="[0-9]{6}" maxlength="6" placeholder="••••••" title="6 digits" required
+                       data-same-as="pin">
+            </label>
+            <button>Change PIN</button>
+        </form>
+
+        <section class="card" aria-labelledby="cards-title">
+            <h2 id="cards-title">Cards and payment methods</h2>
+            <p class="muted" th:text="${cardCount == 0 ? 'No cards saved yet.' : cardCount + ' card(s) saved.'}"></p>
+            <p class="muted">Saved cards are used to add money to your wallet.</p>
+            <a href="/cards" class="button secondary"><svg th:replace="~{layout :: icon-card}"></svg>Manage cards</a>
+        </section>
+
+        <!-- Every signed-in user can register a business (USER OWNS 0..n BUSINESS).
+             Manage is shown only to owners (the page itself is also protected: Bank.checkBusinessAccount). -->
+        <section class="card" aria-labelledby="business-title">
+            <h2 id="business-title">Business</h2>
+            <p class="muted" th:text="${businessAccount ? 'Your businesses, their wallets and the bills you issue.'
+                                                         : 'Register a business to issue bills to customers.'}"></p>
+            <a href="/business" class="button secondary" th:if="${businessAccount}"><svg th:replace="~{layout :: icon-business}"></svg>Manage business</a>
+            <button type="button" class="secondary" data-open="business-dialog"><svg th:replace="~{layout :: icon-add}"></svg>Register a business</button>
+        </section>
+
+        <!-- ---------- This browser only (saved in localStorage by app.js, not in the database) ---------- -->
+        <section class="card" aria-labelledby="appearance-title">
+            <h2 id="appearance-title">Appearance</h2>
+            <fieldset class="choice">
+                <legend>Theme</legend>
+                <label class="option"><input type="radio" name="theme" value="system" data-preference="theme"><span>Same as my device</span></label>
+                <label class="option"><input type="radio" name="theme" value="light" data-preference="theme"><span>Light</span></label>
+                <label class="option"><input type="radio" name="theme" value="dark" data-preference="theme"><span>Dark</span></label>
+            </fieldset>
+            <small>Saved in this browser only.</small>
+        </section>
+
+        <section class="card" aria-labelledby="accessibility-title">
+            <h2 id="accessibility-title">Accessibility</h2>
+            <label class="option"><input type="checkbox" value="large" data-preference="textSize"><span>Larger text</span></label>
+            <label class="option"><input type="checkbox" value="more" data-preference="contrast"><span>Increased contrast</span></label>
+            <label class="option"><input type="checkbox" value="reduce" data-preference="motion"><span>Reduce motion</span></label>
+            <small>Saved in this browser only. Browser zoom (Ctrl +) also works on every page.</small>
+        </section>
+
+        <section class="card" aria-labelledby="signout-title">
+            <h2 id="signout-title">Sign out</h2>
+            <p class="muted">You will need your phone number and PIN to sign in again.</p>
+            <a href="/logout" class="button danger"><svg th:replace="~{layout :: icon-logout}"></svg>Sign out</a>
+        </section>
+    </div>
+    <dialog th:replace="~{layout :: business-dialog}"></dialog>
+</main>
+</body>
+</html>

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
 <aside th:replace="~{layout :: menu('')}"></aside>
-<main>
+<main id="main">
     <h1 th:text="${'Bill ' + bill.bill_code}"></h1>
     <p th:replace="~{layout :: error}"></p>
 
@@ -31,7 +31,8 @@
                     <form method="post" class="inline" th:action="@{/bills/{id}/claim(id=${bill.bill_id})}">
                         <input type="hidden" name="itemId" th:value="${i.item_id}">
                         <input name="amount" type="number" step="0.01" min="0.01" class="short"
-                               th:value="${i.line_total - i.claimed}" required>
+                               th:value="${i.line_total - i.claimed}" required
+                               th:attr="aria-label=${'Amount to claim for ' + i.name}">
                         <button class="small secondary">Claim</button>
                     </form>
                 </td>

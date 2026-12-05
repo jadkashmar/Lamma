@@ -1,70 +1,132 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
 <aside th:replace="~{layout :: menu('home')}"></aside>
-<main>
-    <!-- Avatar with initials, name, sign out -->
+<main id="main">
+    <!-- Avatar with initials, greeting -->
     <div class="page-header">
-        <span class="avatar" th:text="${#strings.substring(user.first_name, 0, 1) + #strings.substring(user.last_name, 0, 1)}"></span>
+        <span class="avatar" aria-hidden="true" th:text="${#strings.substring(user.first_name, 0, 1) + #strings.substring(user.last_name, 0, 1)}"></span>
         <div class="grow">
             <small>Welcome back</small>
             <h1 th:text="${user.first_name + ' ' + user.last_name}"></h1>
         </div>
-        <a href="/logout" class="icon-button" title="Sign out"><svg th:replace="~{layout :: icon-logout}"></svg></a>
     </div>
 
     <p th:replace="~{layout :: error}"></p>
 
-    <!-- Only shown when someone asked me for money or invited me to a wallet -->
-    <a class="notice" th:if="${waitingRequests + waitingInvitations > 0}"
-       th:href="${waitingInvitations > 0} ? '/shared' : '/requests'">
-        <svg th:replace="~{layout :: icon-group}"></svg>
-        <span>
-            <th:block th:if="${waitingRequests > 0}" th:text="${waitingRequests + ' payment request(s)'}"></th:block>
-            <th:block th:if="${waitingRequests > 0 and waitingInvitations > 0}"> and </th:block>
-            <th:block th:if="${waitingInvitations > 0}" th:text="${waitingInvitations + ' invitation(s)'}"></th:block>
-            waiting for you
-        </span>
-    </a>
-
     <div class="columns">
+        <!-- Left: balance with the two main actions, then things that need my attention -->
         <div class="stack">
-            <div class="hero">
-                <div class="card-title">Personal Wallet <span class="badge">USD</span></div>
+            <section class="hero" aria-labelledby="balance-title">
+                <div class="card-title">
+                    <h2 id="balance-title">Personal wallet</h2>
+                    <span class="badge">USD</span>
+                </div>
                 <div class="amount-big" th:text="${'$' + balance}"></div>
                 <small>Available balance · simulated money</small>
-            </div>
+                <!-- data-open="..." opens the dialog with that id (app.js) -->
+                <div class="hero-actions">
+                    <button type="button" data-open="send-dialog"><svg th:replace="~{layout :: icon-send}"></svg>Send money</button>
+                    <button type="button" class="secondary" data-open="add-dialog"><svg th:replace="~{layout :: icon-add}"></svg>Add money</button>
+                </div>
+            </section>
 
-            <form method="post" action="/transfer" class="card">
-                <h3>Send money</h3>
-                <input name="phone" placeholder="Receiver's phone" required>
-                <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
+            <!-- Only shown when someone asked me for money or invited me to a wallet -->
+            <a class="notice" th:if="${waitingRequests + waitingInvitations > 0}"
+               th:href="${waitingInvitations > 0} ? '/shared' : '/requests'">
+                <svg th:replace="~{layout :: icon-group}"></svg>
+                <span>
+                    <th:block th:if="${waitingRequests > 0}" th:text="${waitingRequests + ' payment request(s)'}"></th:block>
+                    <th:block th:if="${waitingRequests > 0 and waitingInvitations > 0}"> and </th:block>
+                    <th:block th:if="${waitingInvitations > 0}" th:text="${waitingInvitations + ' invitation(s)'}"></th:block>
+                    waiting for you
+                </span>
+            </a>
+
+            <!-- Business accounts only: their businesses, and the way to manage them -->
+            <section class="card" th:unless="${businesses.isEmpty()}" aria-labelledby="business-title">
+                <div class="card-title">
+                    <h2 id="business-title">Your business</h2>
+                    <a href="/business" class="button small secondary">Manage</a>
+                </div>
+                <div class="activity-row" th:each="b : ${businesses}">
+                    <span class="chip"><svg th:replace="~{layout :: icon-business}"></svg></span>
+                    <div class="what">
+                        <b th:text="${b.display_name}"></b>
+                        <small th:text="${'Business wallet · ' + b.status}"></small>
+                    </div>
+                    <span class="out" th:text="${'$' + b.balance}"></span>
+                </div>
+            </section>
+        </div>
+
+        <!-- Right: recent activity -->
+        <section class="card" aria-labelledby="activity-title">
+            <h2 id="activity-title">Recent activity</h2>
+            <div th:replace="~{layout :: history(${history})}"></div>
+        </section>
+    </div>
+
+    <!-- Send money dialog -> POST /transfer -> AccountController.transfer -> Bank.transfer.
+         If it fails, the page comes back with sendError and this dialog opens again with the message. -->
+    <dialog id="send-dialog" aria-labelledby="send-title">
+        <form method="post" action="/transfer" class="stack">
+            <input th:replace="~{layout :: form-token}">
+            <div class="dialog-header">
+                <h2 id="send-title">Send money</h2>
+                <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <p class="error" role="alert" tabindex="-1" th:if="${sendError}" th:text="${sendError}"></p>
+            <label>Receiver's phone number
+                <input name="phone" type="tel" inputmode="numeric" autocomplete="off" autofocus
+                       pattern="[0-9 \-]{8,12}" maxlength="12" placeholder="71 234 567" title="Phone number, e.g. 71 234 567" required>
+            </label>
+            <label>Amount (USD)
+                <input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required>
+            </label>
+            <label>Category (optional)
                 <select name="categoryId">
                     <option value="">No category</option>
                     <option th:each="c : ${categories}" th:value="${c.category_id}" th:text="${c.name}"></option>
                 </select>
-                <button><svg th:replace="~{layout :: icon-send}"></svg>Send Money</button>
-            </form>
+            </label>
+            <small th:text="${'Your balance: $' + balance}"></small>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" data-close>Cancel</button>
+                <button><svg th:replace="~{layout :: icon-send}"></svg>Send money</button>
+            </div>
+        </form>
+    </dialog>
 
-            <form method="post" action="/topup" class="card">
-                <h3>Add money</h3>
-                <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
+    <!-- Add money dialog -> POST /topup -> AccountController.topUp -> Bank.topUp.
+         If it fails, the page comes back with addError and this dialog opens again with the message. -->
+    <dialog id="add-dialog" aria-labelledby="add-title">
+        <form method="post" action="/topup" class="stack">
+            <input th:replace="~{layout :: form-token}">
+            <div class="dialog-header">
+                <h2 id="add-title">Add money</h2>
+                <button type="button" class="icon-button" data-close aria-label="Close"><svg th:replace="~{layout :: icon-close}"></svg></button>
+            </div>
+            <p class="error" role="alert" tabindex="-1" th:if="${addError}" th:text="${addError}"></p>
+            <label>Amount (USD)
+                <input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" autofocus required>
+            </label>
+            <label>Pay with
                 <select name="cardId">
                     <option value="">Cash</option>
                     <option th:each="c : ${cards}" th:value="${c.card_id}"
-                            th:text="${c.brand + ' •••• ' + c.last_four}"></option>
+                            th:text="${#strings.capitalize(c.brand) + ' •••• ' + c.last_four}"></option>
                 </select>
-                <small th:if="${cards.isEmpty()}">Want to pay by card? <a href="/cards">Add a card</a></small>
-                <button class="secondary"><svg th:replace="~{layout :: icon-add}"></svg>Add Money</button>
-            </form>
-        </div>
-
-        <div class="card">
-            <h2>Recent activity</h2>
-            <div th:replace="~{layout :: history(${history})}"></div>
-        </div>
-    </div>
+            </label>
+            <small th:if="${cards.isEmpty()}">Want to pay by card? <a href="/cards">Add a card</a></small>
+            <small th:unless="${cards.isEmpty()}"><a href="/cards">Manage your cards</a></small>
+            <div class="dialog-actions">
+                <button type="button" class="secondary" data-close>Cancel</button>
+                <button><svg th:replace="~{layout :: icon-add}"></svg>Add money</button>
+            </div>
+        </form>
+    </dialog>
 </main>
 </body>
 </html>

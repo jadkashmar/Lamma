@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
 <aside th:replace="~{layout :: menu('wallets')}"></aside>
-<main>
+<main id="main">
     <div class="page-header">
-        <a href="/shared" class="icon-button" title="Back"><svg th:replace="~{layout :: icon-back}"></svg></a>
+        <a href="/shared" class="icon-button" title="Back to Wallets" aria-label="Back to Wallets"><svg th:replace="~{layout :: icon-back}"></svg></a>
         <h1 class="grow" th:text="${wallet.name}"></h1>
         <!-- everyone except the owner can leave -->
         <form method="post" th:action="@{/shared/{id}/leave(id=${wallet.wallet_id})}" th:if="${myRole != 'owner'}">
@@ -31,17 +31,25 @@
 
     <div class="row">
         <form method="post" th:action="@{/shared/{id}/contribute(id=${wallet.wallet_id})}" class="card">
+            <input th:replace="~{layout :: form-token}">
             <h3>Put money in</h3>
-            <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
+            <label>Amount from your personal wallet (USD)
+                <input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required>
+            </label>
             <button><svg th:replace="~{layout :: icon-add}"></svg>Contribute</button>
         </form>
 
         <!-- owners and spenders only -->
         <form method="post" th:action="@{/shared/{id}/send(id=${wallet.wallet_id})}" class="card"
               th:if="${myRole == 'owner' or myRole == 'spender'}">
+            <input th:replace="~{layout :: form-token}">
             <h3>Take money out</h3>
-            <input name="amount" type="number" step="0.01" min="0.01" placeholder="Amount" required>
-            <input name="phone" placeholder="To (phone). Empty = your own wallet">
+            <label>Amount (USD)
+                <input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required>
+            </label>
+            <label>To (phone number, empty = your own wallet)
+                <input name="phone" type="tel" inputmode="numeric" pattern="[0-9 \-]{8,12}" maxlength="12" placeholder="71 234 567" title="Phone number, e.g. 71 234 567">
+            </label>
             <button class="secondary"><svg th:replace="~{layout :: icon-send}"></svg>Send</button>
         </form>
 
@@ -49,11 +57,15 @@
         <form method="post" th:action="@{/shared/{id}/invite(id=${wallet.wallet_id})}" class="card"
               th:if="${myRole == 'owner'}">
             <h3>Invite someone</h3>
-            <input name="phone" placeholder="Phone number" required>
-            <select name="role">
-                <option value="contributor">Contributor (puts money in)</option>
-                <option value="spender">Spender (can also take money out)</option>
-            </select>
+            <label>Phone number
+                <input name="phone" type="tel" inputmode="numeric" pattern="[0-9 \-]{8,12}" maxlength="12" placeholder="71 234 567" title="Phone number, e.g. 71 234 567" required>
+            </label>
+            <label>Role
+                <select name="role">
+                    <option value="contributor">Contributor (puts money in)</option>
+                    <option value="spender">Spender (can also take money out)</option>
+                </select>
+            </label>
             <button class="secondary"><svg th:replace="~{layout :: icon-group}"></svg>Send invitation</button>
         </form>
     </div>
@@ -65,14 +77,14 @@
             <tr><th>Name</th><th>Phone</th><th>Role</th><th th:if="${myRole == 'owner'}"></th></tr>
             <tr th:each="m : ${members}">
                 <td th:text="${m.first_name + ' ' + m.last_name}"></td>
-                <td th:text="${m.phone}"></td>
+                <td><span th:replace="~{layout :: phone(${m.phone})}"></span></td>
                 <td><span class="badge" th:classappend="${m.member_role}" th:text="${m.member_role}"></span></td>
                 <!-- the owner can change roles and remove members (but not themselves) -->
                 <td th:if="${myRole == 'owner'}">
                     <th:block th:if="${m.member_role != 'owner'}">
                         <form method="post" class="inline"
                               th:action="@{/shared/{id}/members/{m}/role(id=${wallet.wallet_id}, m=${m.user_id})}">
-                            <select name="role">
+                            <select name="role" th:attr="aria-label=${'Role of ' + m.first_name}">
                                 <option value="contributor" th:selected="${m.member_role == 'contributor'}">Contributor</option>
                                 <option value="spender" th:selected="${m.member_role == 'spender'}">Spender</option>
                             </select>
@@ -87,7 +99,7 @@
             </tr>
             <tr th:each="i : ${invited}">
                 <td th:text="${i.name}"></td>
-                <td th:text="${i.phone}"></td>
+                <td><span th:replace="~{layout :: phone(${i.phone})}"></span></td>
                 <td><span class="badge pending">invited</span></td>
                 <td th:if="${myRole == 'owner'}"><small th:text="${'as ' + i.member_role}"></small></td>
             </tr>
@@ -97,20 +109,31 @@
 
     <div class="row">
         <form method="post" th:action="@{/shared/{id}/expenses(id=${wallet.wallet_id})}" class="card">
+            <input th:replace="~{layout :: form-token}">
             <h3>New expense</h3>
-            <input name="title" placeholder="Title, e.g. Electricity" required>
-            <input name="amount" type="number" step="0.01" min="0.01" placeholder="Total amount" required>
-            <select name="categoryId">
-                <option value="">No category</option>
-                <option th:each="c : ${categories}" th:value="${c.category_id}" th:text="${c.name}"></option>
-            </select>
-            <select name="billingPeriod">
-                <option value="one_time">One time</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-                <option value="yearly">Yearly</option>
-            </select>
-            <input name="expenseDate" type="date" required>
+            <label>Title
+                <input name="title" maxlength="100" placeholder="e.g. Electricity" required>
+            </label>
+            <label>Total amount (USD)
+                <input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required>
+            </label>
+            <label>Category
+                <select name="categoryId">
+                    <option value="">No category</option>
+                    <option th:each="c : ${categories}" th:value="${c.category_id}" th:text="${c.name}"></option>
+                </select>
+            </label>
+            <label>Billing period
+                <select name="billingPeriod">
+                    <option value="one_time">One time</option>
+                    <option value="weekly">Weekly</option>
+                    <option value="monthly">Monthly</option>
+                    <option value="yearly">Yearly</option>
+                </select>
+            </label>
+            <label>Date
+                <input name="expenseDate" type="date" required>
+            </label>
             <small>Split equally: every other member gets a payment request.</small>
             <button>Add expense</button>
         </form>

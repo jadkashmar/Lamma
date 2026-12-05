@@ -25,12 +25,30 @@ public class Bank {
 
     // ---------------------------------------------------------------- helpers
 
+    // Every phone number typed by a user goes through here first: "71 234-567" -> "71234567".
+    public static String cleanPhone(String phone) {
+        return phone.replaceAll("[ -]", "");
+    }
+
+    // For a NEW phone number (create account, change phone): must be a Lebanese mobile number.
+    public static void checkNewPhone(String cleanPhone) {
+        if (!cleanPhone.matches(Rules.PHONE_PATTERN)) {
+            throw new IllegalArgumentException("Enter an 8-digit Lebanese mobile number, e.g. 71 234 567");
+        }
+    }
+
+    // Finds the account that uses this phone number (send money, requests, invitations, gifts).
+    // Any stored number is found, also older ones that do not match Rules.PHONE_PATTERN.
     public Map<String, Object> findUserByPhone(String phone) {
+        phone = cleanPhone(phone);
         List<Map<String, Object>> rows = db.queryForList(
                 "SELECT u.*, w.wallet_id FROM `user` u " +
                 "JOIN wallet w ON w.personal_user_id = u.user_id WHERE u.phone = ?", phone);
         if (rows.isEmpty()) {
-            throw new IllegalArgumentException("No user with phone " + phone);
+            if (!phone.matches(Rules.PHONE_PATTERN)) {
+                throw new IllegalArgumentException("Enter an 8-digit Lebanese mobile number, e.g. 71 234 567");
+            }
+            throw new IllegalArgumentException("No Lamma account uses the phone number " + phone);
         }
         return rows.get(0);
     }
@@ -55,6 +73,30 @@ public class Bank {
         }
     }
 
+    // ---------------------------------------------------------------- account types
+    // There is no account_type column. In the CDM a USER OWNS (0,n) BUSINESS, so a
+    // "business account" is simply a user who owns at least one business (business.owner_user_id).
+    public boolean isBusinessAccount(Long userId) {
+        Integer owned = db.queryForObject(
+                "SELECT COUNT(*) FROM business WHERE owner_user_id = ?", Integer.class, userId);
+        return owned > 0;
+    }
+
+    // Stops the action unless I have a business account. Checked on the server for every business page,
+    // so hiding a button is not the only protection.
+    public void checkBusinessAccount(Long userId) {
+        if (!isBusinessAccount(userId)) {
+            throw new IllegalStateException("Only business accounts can manage businesses");
+        }
+    }
+
+    // My businesses with their wallet balance (used by Home, Wallets and the Business page).
+    public List<Map<String, Object>> myBusinesses(Long userId) {
+        return db.queryForList(
+                "SELECT b.*, w.balance FROM business b JOIN wallet w ON w.wallet_id = b.wallet_id " +
+                "WHERE b.owner_user_id = ? ORDER BY b.display_name", userId);
+    }
+
     // Random code like "7F3A9C" for bills, QR codes and transaction references.
     public static String randomCode(int length) {
         return UUID.randomUUID().toString().replace("-", "").substring(0, length).toUpperCase();
@@ -75,6 +117,10 @@ public class Bank {
     public long transfer(Long fromWallet, Long toWallet, BigDecimal amount, String type, Long categoryId) {
         if (amount == null || amount.signum() <= 0) {
             throw new IllegalArgumentException("Amount must be more than 0");
+        }
+        // balance is DECIMAL(14,2): refuse 0.005 instead of letting MySQL round it
+        if (amount.stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException("Amount can have at most 2 decimals");
         }
         if (fromWallet != null) {
             int changed = db.update(
@@ -120,6 +166,70 @@ public class Bank {
             doubleIt = !doubleIt;
         }
         return sum % 10 == 0;
+    }
+
+    // ---------------------------------------------------------------- notifications (the bell, layout.html)
+    // There is no notification table. Each notification is an existing row, read from the table where the
+    // event is already recorded. Each SELECT is one kind of event and gives the same 5 columns:
+    //   id           stable name of the event, e.g. 'tx-15'; app.js remembers in the browser which ids were read
+    //   title, message   what the bell shows
+    //   happened_at  a real date column of that row (nothing is invented)
+    //   link         the page that shows the record
+    // Reading a notification never changes the database.
+    public List<Map<String, Object>> notifications(Long userId, Long walletId) {
+        return db.queryForList(
+                // 1. money sent to my personal wallet, and bills paid to one of my businesses
+                "SELECT CONCAT('tx-', t.transaction_id) AS id, " +
+                "       IF(t.transaction_type = 'transfer', 'Money received', 'Bill paid') AS title, " +
+                "       CONCAT(s.display_name, IF(t.transaction_type = 'transfer', ' sent you $', ' paid a bill of $'), " +
+                "              t.amount) AS message, " +
+                "       t.created_at AS happened_at, IF(t.transaction_type = 'transfer', '/', '/business') AS link " +
+                "FROM `transaction` t JOIN v_wallet_name s ON s.wallet_id = t.sender_wallet_id " +
+                "WHERE (t.transaction_type = 'transfer' AND t.receiver_wallet_id = ?) " +
+                "   OR (t.transaction_type = 'bill_payment' " +
+                "       AND t.receiver_wallet_id IN (SELECT wallet_id FROM business WHERE owner_user_id = ?)) " +
+                "UNION ALL " +
+                // 2. payment requests waiting for me to pay (also my share of a shared-wallet expense)
+                "SELECT CONCAT('request-', p.request_id), 'Payment request', " +
+                "       CONCAT(u.first_name, ' ', u.last_name, ' asks you for $', p.amount, " +
+                "              IFNULL(CONCAT(': ', p.description), '')), " +
+                "       p.created_at, '/requests' " +
+                "FROM payment_request p JOIN `user` u ON u.user_id = p.requester_id " +
+                "WHERE p.payer_id = ? AND p.status = 'pending' " +
+                "UNION ALL " +
+                // 3. my requests that were paid or declined (responded_at = when that happened)
+                "SELECT CONCAT('request-', p.status, '-', p.request_id), CONCAT('Request ', p.status), " +
+                "       CONCAT(u.first_name, ' ', u.last_name, ' ', p.status, ' your request for $', p.amount), " +
+                "       p.responded_at, '/requests' " +
+                "FROM payment_request p JOIN `user` u ON u.user_id = p.payer_id " +
+                "WHERE p.requester_id = ? AND p.status IN ('paid', 'declined') " +
+                "UNION ALL " +
+                // 4. invitations to a shared wallet waiting for my answer
+                "SELECT CONCAT('invitation-', i.invitation_id), 'Wallet invitation', " +
+                "       CONCAT(u.first_name, ' ', u.last_name, ' invited you to ', w.name, ' as ', i.member_role), " +
+                "       i.created_at, '/shared' " +
+                "FROM shared_wallet_invitation i JOIN `user` u ON u.user_id = i.invited_by_id " +
+                "JOIN wallet w ON w.wallet_id = i.shared_wallet_id " +
+                "WHERE i.invited_user_id = ? AND i.status = 'pending' " +
+                "UNION ALL " +
+                // 5. people who accepted (joined) or declined my invitations
+                "SELECT CONCAT('invitation-', i.status, '-', i.invitation_id), CONCAT('Invitation ', i.status), " +
+                "       CONCAT(u.first_name, ' ', u.last_name, ' ', i.status, ' your invitation to ', w.name), " +
+                "       i.responded_at, CONCAT('/shared/', i.shared_wallet_id) " +
+                "FROM shared_wallet_invitation i JOIN `user` u ON u.user_id = i.invited_user_id " +
+                "JOIN wallet w ON w.wallet_id = i.shared_wallet_id " +
+                "WHERE i.invited_by_id = ? AND i.status IN ('accepted', 'declined') " +
+                "UNION ALL " +
+                // 6. gift wallets made for me (INTENDED_FOR); the owner's joined_at is when the wallet was created
+                "SELECT CONCAT('gift-', s.shared_wallet_id), 'Gift wallet', " +
+                "       CONCAT(u.first_name, ' ', u.last_name, ' started the gift wallet ', w.name, ' for you'), " +
+                "       m.joined_at, '/shared' " +
+                "FROM shared_wallet s JOIN wallet w ON w.wallet_id = s.shared_wallet_id " +
+                "JOIN shared_wallet_member m ON m.shared_wallet_id = s.shared_wallet_id AND m.member_role = 'owner' " +
+                "JOIN `user` u ON u.user_id = m.user_id " +
+                "WHERE s.gift_recipient_id = ? " +
+                "ORDER BY happened_at DESC LIMIT ?",
+                walletId, userId, userId, userId, userId, userId, userId, Rules.NOTIFICATION_ROWS);
     }
 
     // ---------------------------------------------------------------- payment requests
@@ -214,6 +324,22 @@ public class Bank {
 
     // ---------------------------------------------------------------- businesses and bills
 
+    // Create account -> Business: user + personal wallet + business + business wallet, all or nothing.
+    // Personal accounts use sp_register_user, but it cannot be used here: it runs its own
+    // START TRANSACTION ... COMMIT, and MySQL commits any open transaction when a new one starts,
+    // so a failure while creating the business could no longer undo the user.
+    // The first two INSERTs are the same as in sp_register_user; here they run inside this method's transaction.
+    @Transactional
+    public void registerBusinessAccount(String phone, String firstName, String lastName, String pin,
+                                        String businessName, String legalName, String industry) {
+        db.update("INSERT INTO `user` (phone, first_name, last_name, pin_hash) " +
+                  "VALUES (?, ?, ?, SHA2(CONCAT(?, ?), 256))", phone, firstName, lastName, phone, pin);
+        long userId = lastInsertId();
+        db.update("INSERT INTO wallet (personal_user_id, name, wallet_type) VALUES (?, 'Personal wallet', 'personal')",
+                userId);
+        createBusiness(userId, businessName, legalName, industry);
+    }
+
     // A business always gets its own wallet.
     @Transactional
     public void createBusiness(Long ownerId, String displayName, String legalName, String industry) {
@@ -261,6 +387,9 @@ public class Bank {
 
     // Splitting a bill with friends: create a shared wallet for the bill.
     // Everyone who claimed an item becomes a member and puts their share into it.
+    // Why not CALL sp_create_shared_wallet for step 1? The procedure COMMITs on its own, which would end
+    // this transaction half way (and release the FOR UPDATE lock on the bill), so steps 2 and 3
+    // could fail after the wallet already exists. Here all three steps are one transaction.
     @Transactional
     public void startGroupCollection(Long userId, Long billId) {
         Map<String, Object> bill = db.queryForMap("SELECT * FROM bill WHERE bill_id = ? FOR UPDATE", billId);
@@ -294,8 +423,11 @@ public class Bank {
     @Transactional
     public void payBill(Long userId, Long myWalletId, Long billId) {
         Map<String, Object> bill = db.queryForMap("SELECT * FROM bill WHERE bill_id = ? FOR UPDATE", billId);
-        if (bill.get("status").equals("paid")) {
-            throw new IllegalStateException("This bill is already paid");
+        // bill.status is 'open', 'collecting', 'paid' or 'cancelled': only the first two can be paid.
+        // This check comes before any UPDATE, so a refused payment changes nothing.
+        String status = (String) bill.get("status");
+        if (!status.equals("open") && !status.equals("collecting")) {
+            throw new IllegalStateException("This bill is " + status + " and cannot be paid");
         }
 
         Long payFrom = myWalletId;

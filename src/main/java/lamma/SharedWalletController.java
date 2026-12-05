@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.SessionAttribute;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.math.BigDecimal;
 
@@ -30,9 +31,13 @@ public class SharedWalletController {
 
     // ---------------------------------------------------------------- list + create
 
-    // My shared wallets, and the invitations waiting for my answer.
+    // The Wallets page: my personal wallet, my business wallets (business accounts),
+    // my shared wallets (including gift wallets), and the invitations waiting for my answer.
     @GetMapping("/shared")
-    public String list(@SessionAttribute Long userId, Model model) {
+    public String list(@SessionAttribute Long userId, @SessionAttribute Long walletId, Model model) {
+        model.addAttribute("personalBalance", db.queryForObject(
+                "SELECT balance FROM wallet WHERE wallet_id = ?", BigDecimal.class, walletId));
+        model.addAttribute("businesses", bank.myBusinesses(userId));
         model.addAttribute("wallets", db.queryForList(
                 "SELECT w.wallet_id, w.name, w.balance, s.purpose, s.target_amount, m.member_role " +
                 "FROM shared_wallet_member m " +
@@ -45,6 +50,14 @@ public class SharedWalletController {
                 "JOIN wallet w ON w.wallet_id = i.shared_wallet_id " +
                 "JOIN `user` u ON u.user_id = i.invited_by_id " +
                 "WHERE i.invited_user_id = ? AND i.status = 'pending' ORDER BY i.created_at", userId));
+        // Gift wallets made for me (shared_wallet.gift_recipient_id, INTENDED_FOR). I can see them, but I am
+        // not a member, so I cannot open the wallet, move its money or see its members.
+        model.addAttribute("gifts", db.queryForList(
+                "SELECT w.name, w.balance, CONCAT(u.first_name, ' ', u.last_name) AS from_name " +
+                "FROM shared_wallet s JOIN wallet w ON w.wallet_id = s.shared_wallet_id " +
+                "JOIN shared_wallet_member m ON m.shared_wallet_id = s.shared_wallet_id AND m.member_role = 'owner' " +
+                "JOIN `user` u ON u.user_id = m.user_id " +
+                "WHERE s.gift_recipient_id = ? ORDER BY w.name", userId));
         return "shared-list";
     }
 
@@ -103,22 +116,25 @@ public class SharedWalletController {
     // Any member: move money from my personal wallet into the shared wallet.
     @PostMapping("/shared/{id}/contribute")
     public String contribute(@SessionAttribute Long userId, @SessionAttribute Long walletId,
-                             @PathVariable Long id, @RequestParam BigDecimal amount) {
+                             @PathVariable Long id, @RequestParam BigDecimal amount, RedirectAttributes redirect) {
         bank.checkMember(userId, id);
         bank.transfer(walletId, id, amount, "transfer", null);
+        redirect.addFlashAttribute("success", "You put $" + amount.setScale(2) + " in this wallet");
         return "redirect:/shared/" + id;
     }
 
     // Owner or spender: take money out, to someone's wallet (phone) or to my own wallet (no phone).
     @PostMapping("/shared/{id}/send")
     public String sendOut(@SessionAttribute Long userId, @SessionAttribute Long walletId, @PathVariable Long id,
-                          @RequestParam BigDecimal amount, @RequestParam(required = false) String phone) {
+                          @RequestParam BigDecimal amount, @RequestParam(required = false) String phone,
+                          RedirectAttributes redirect) {
         bank.checkRole(userId, id, Rules.ROLES_THAT_CAN_SPEND);
         Long toWallet = walletId;
         if (phone != null && !phone.isBlank()) {
             toWallet = (Long) bank.findUserByPhone(phone).get("wallet_id");
         }
         bank.transfer(id, toWallet, amount, "transfer", null);
+        redirect.addFlashAttribute("success", "Sent $" + amount.setScale(2) + " from this wallet");
         return "redirect:/shared/" + id;
     }
 
@@ -127,7 +143,7 @@ public class SharedWalletController {
     // Owner: invite someone by phone. They become a member only after accepting.
     @PostMapping("/shared/{id}/invite")
     public String invite(@SessionAttribute Long userId, @PathVariable Long id,
-                         @RequestParam String phone, @RequestParam String role) {
+                         @RequestParam String phone, @RequestParam String role, RedirectAttributes redirect) {
         bank.checkRole(userId, id, Rules.ROLES_THAT_CAN_MANAGE_MEMBERS);
         if (!Rules.ROLES_THAT_CAN_BE_GIVEN.contains(role)) {
             throw new IllegalArgumentException("Role must be one of " + Rules.ROLES_THAT_CAN_BE_GIVEN);
@@ -147,19 +163,24 @@ public class SharedWalletController {
 
         db.update("INSERT INTO shared_wallet_invitation (shared_wallet_id, invited_user_id, invited_by_id, member_role) " +
                   "VALUES (?, ?, ?, ?)", id, invitedId, userId, role);
+        redirect.addFlashAttribute("success", "Invitation sent");
         return "redirect:/shared/" + id;
     }
 
     @PostMapping("/invitations/{id}/accept")
-    public String accept(@SessionAttribute Long userId, @PathVariable Long id) {
+    public String accept(@SessionAttribute Long userId, @PathVariable Long id, RedirectAttributes redirect) {
         bank.acceptInvitation(userId, id);
+        redirect.addFlashAttribute("success", "You joined the wallet");
         return "redirect:/shared";
     }
 
     @PostMapping("/invitations/{id}/decline")
-    public String decline(@SessionAttribute Long userId, @PathVariable Long id) {
-        db.update("UPDATE shared_wallet_invitation SET status = 'declined', responded_at = NOW() " +
+    public String decline(@SessionAttribute Long userId, @PathVariable Long id, RedirectAttributes redirect) {
+        int changed = db.update("UPDATE shared_wallet_invitation SET status = 'declined', responded_at = NOW() " +
                   "WHERE invitation_id = ? AND invited_user_id = ? AND status = 'pending'", id, userId);
+        if (changed > 0) {
+            redirect.addFlashAttribute("info", "Invitation declined");
+        }
         return "redirect:/shared";
     }
 

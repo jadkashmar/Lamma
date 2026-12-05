@@ -1,15 +1,15 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head}"></head>
 <body>
 <aside th:replace="~{layout :: menu('wallets')}"></aside>
-<main>
-    <h1>Shared wallets</h1>
+<main id="main">
+    <h1>Wallets</h1>
     <p th:replace="~{layout :: error}"></p>
 
     <!-- Invitations waiting for my answer -->
-    <div class="card" th:unless="${invitations.isEmpty()}">
-        <h2>Invitations</h2>
+    <section class="card" th:unless="${invitations.isEmpty()}" aria-labelledby="invitations-title">
+        <h2 id="invitations-title">Invitations</h2>
         <div class="activity-row" th:each="i : ${invitations}">
             <span class="chip"><svg th:replace="~{layout :: icon-group}"></svg></span>
             <div class="what">
@@ -19,38 +19,90 @@
             <form method="post" th:action="@{/invitations/{id}/accept(id=${i.invitation_id})}"><button class="small">Accept</button></form>
             <form method="post" th:action="@{/invitations/{id}/decline(id=${i.invitation_id})}"><button class="small secondary">Decline</button></form>
         </div>
-    </div>
+    </section>
 
-    <!-- One tile per wallet -->
-    <div class="tiles">
-        <a class="card tile" th:each="w : ${wallets}" th:href="@{/shared/{id}(id=${w.wallet_id})}">
-            <div class="card-title">
-                <h3 th:text="${w.name}"></h3>
-                <span class="badge" th:classappend="${w.member_role}" th:text="${w.member_role}"></span>
+    <!-- My own wallets: the personal wallet (HAS_PERSONAL_WALLET) and, for business accounts, the business wallets (HAS_WALLET) -->
+    <section aria-labelledby="own-title" class="stack">
+        <h2 id="own-title">My wallets</h2>
+        <div class="tiles">
+            <a class="card tile" href="/">
+                <div class="card-title">
+                    <h3>Personal wallet</h3>
+                    <span class="badge">personal</span>
+                </div>
+                <div class="amount-big" th:text="${'$' + personalBalance}"></div>
+                <small>Send and add money on Home</small>
+            </a>
+            <a class="card tile" th:each="b : ${businesses}" href="/business">
+                <div class="card-title">
+                    <h3 th:text="${b.display_name}"></h3>
+                    <span class="badge">business</span>
+                </div>
+                <div class="amount-big" th:text="${'$' + b.balance}"></div>
+                <small>Business wallet: money from paid bills</small>
+            </a>
+        </div>
+    </section>
+
+    <!-- Gift wallets other people made for me (gift_recipient_id). Only shown: I am not a member. -->
+    <section aria-labelledby="gifts-title" class="stack" th:unless="${gifts.isEmpty()}">
+        <h2 id="gifts-title">Gifts for you</h2>
+        <div class="tiles">
+            <div class="card tile" th:each="g : ${gifts}">
+                <div class="card-title">
+                    <h3 th:text="${g.name}"></h3>
+                    <span class="badge">gift</span>
+                </div>
+                <div class="amount-big" th:text="${'$' + g.balance}"></div>
+                <small th:text="${'Started by ' + g.from_name + '. They can send it to you from the wallet.'}"></small>
             </div>
-            <div class="amount-big" th:text="${'$' + w.balance}"></div>
-            <small th:text="${#strings.replace(w.purpose, '_', ' ')}"></small>
-            <th:block th:if="${w.target_amount}">
-                <progress th:value="${w.balance}" th:max="${w.target_amount}"></progress>
-                <small th:text="${'Target $' + w.target_amount}"></small>
-            </th:block>
-        </a>
-        <p class="card empty" th:if="${wallets.isEmpty()}">You are not in any shared wallet yet</p>
-    </div>
+        </div>
+    </section>
 
-    <form method="post" action="/shared" class="card">
-        <h3>New shared wallet</h3>
-        <input name="name" placeholder="Name, e.g. Apartment" required>
-        <select name="purpose">
-            <option value="general">General</option>
-            <option value="household">Household</option>
-            <option value="trip">Trip</option>
-            <option value="gift">Gift</option>
-            <option value="savings">Savings</option>
-        </select>
-        <input name="description" placeholder="Description (optional)">
-        <input name="targetAmount" type="number" step="0.01" min="0.01" placeholder="Target amount (optional)">
-        <input name="giftPhone" placeholder="Gift for (phone, only for Gift)">
+    <!-- One tile per shared wallet I am a member of (gift wallets are shared wallets with purpose "gift") -->
+    <section aria-labelledby="shared-title" class="stack">
+        <h2 id="shared-title">Shared wallets</h2>
+        <div class="tiles">
+            <a class="card tile" th:each="w : ${wallets}" th:href="@{/shared/{id}(id=${w.wallet_id})}">
+                <div class="card-title">
+                    <h3 th:text="${w.name}"></h3>
+                    <span class="badge" th:classappend="${w.member_role}" th:text="${w.member_role}"></span>
+                </div>
+                <div class="amount-big" th:text="${'$' + w.balance}"></div>
+                <small th:text="${#strings.capitalize(#strings.replace(w.purpose, '_', ' '))}"></small>
+                <th:block th:if="${w.target_amount}">
+                    <progress th:value="${w.balance}" th:max="${w.target_amount}"
+                              th:attr="aria-label=${'Saved towards target of $' + w.target_amount}"></progress>
+                    <small th:text="${'Target $' + w.target_amount}"></small>
+                </th:block>
+            </a>
+            <p class="card empty" th:if="${wallets.isEmpty()}">You are not in any shared wallet yet</p>
+        </div>
+    </section>
+
+    <form method="post" action="/shared" class="card narrow" aria-labelledby="new-wallet-title">
+        <h2 id="new-wallet-title">New shared wallet</h2>
+        <label>Name
+            <input name="name" maxlength="50" placeholder="e.g. Apartment" required>
+        </label>
+        <label>Purpose
+            <select name="purpose">
+                <option value="general">General</option>
+                <option value="household">Household</option>
+                <option value="trip">Trip</option>
+                <option value="gift">Gift</option>
+                <option value="savings">Savings</option>
+            </select>
+        </label>
+        <label>Description (optional)
+            <input name="description" maxlength="255">
+        </label>
+        <label>Target amount (optional)
+            <input name="targetAmount" type="number" step="0.01" min="0.01" inputmode="decimal">
+        </label>
+        <label>Gift for (phone number, only for Gift wallets)
+            <input name="giftPhone" type="tel" inputmode="numeric" pattern="[0-9 \-]{8,12}" maxlength="12" placeholder="71 234 567" title="Phone number, e.g. 71 234 567">
+        </label>
         <button><svg th:replace="~{layout :: icon-add}"></svg>Create wallet</button>
     </form>
 </main>
